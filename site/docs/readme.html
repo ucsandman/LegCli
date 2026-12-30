@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leg README | Leg</title>
-<meta name="description" content="The complete Leg README as shipped in the npm package: what it does, what it reads, what it never touches, and the license.">
+<title>Leg full guide | Leg</title>
+<meta name="description" content="How Leg handles usage limits, sessions and handoffs, what it reads and what stays on your machine.">
 <link rel="canonical" href="https://legcli.com/docs/readme">
 <meta name="theme-color" content="#0E1012">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://legcli.com/docs/readme">
 <meta property="og:site_name" content="Leg">
-<meta property="og:title" content="Leg README">
+<meta property="og:title" content="Leg full guide">
 <meta property="og:image" content="https://legcli.com/og.png?v=5">
 <meta property="og:image:secure_url" content="https://legcli.com/og.png?v=5">
 <meta property="og:image:type" content="image/png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Leg README">
-<meta name="twitter:description" content="The complete Leg README as shipped in the npm package: what it does, what it reads, what it never touches, and the license.">
+<meta name="twitter:title" content="Leg full guide">
+<meta name="twitter:description" content="How Leg handles usage limits, sessions and handoffs, what it reads and what stays on your machine.">
 <meta name="twitter:image" content="https://legcli.com/og.png?v=5">
 <link rel="preload" href="/fonts/atkinson-hyperlegible-next-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/azeret-mono-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -49,7 +49,7 @@
 <li><a href="/docs/faq">FAQ</a></li>
 <li><a href="/docs/real-run">A real run</a></li>
 <li><a href="/docs/vocabulary">Vocabulary</a></li>
-<li><a href="/docs/readme" aria-current="page">README</a></li>
+<li><a href="/docs/readme" aria-current="page">Full guide</a></li>
 <li><a href="/docs/changelog">Changelog</a></li>
     </ul>
   </nav>
@@ -539,7 +539,7 @@ matrix (which agents list, show messages, continue) and every file read are in
 <code>projects</code> into it, copies <code>settings.json</code>, <code>CLAUDE.md</code> and the status-line
 scripts (refreshed from your real <code>~/.claude</code> before every launch), and prints
 one line to paste:</p>
-<pre><code>$env:CLAUDE_CONFIG_DIR=&#39;C:\Users\you\.leg\accounts\claude\work&#39;; claude auth login
+<pre><code>$env:CLAUDE_CONFIG_DIR=(Join-Path $HOME &quot;.leg\accounts\claude\work&quot;); claude auth login
 </code></pre>
 <p><code>projects</code> is Claude Code&#39;s conversation store, so the second login sees the
 same conversations and the same auto-memory as the first, and a hand-off from
