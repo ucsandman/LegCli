@@ -95,7 +95,7 @@ Auto-approve changes launch arguments, not client configuration. The separate
 `LEG_TRUST=auto` opt-in writes client trust records before launches and handoffs,
 including approval of external `CLAUDE.md` imports. Default `LEG_TRUST=never`
 leaves those prompts to the client. Turning it off stops future writes without
-revoking existing trust. See the [files and behavior](../README.md#the-folder-trust-answer).
+revoking existing trust. See the [files and behavior](full-guide.md#the-folder-trust-answer).
 The optional [portable harness](harness.md) has its own explicit enable step and
 can also write client configuration.
 
