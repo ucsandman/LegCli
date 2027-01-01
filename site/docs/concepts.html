@@ -741,7 +741,9 @@ setting a script of your own pauses the card when its step has to run again.</p>
 outside, finished or not. If the record cannot be read, or a line of it was cut
 off, a step with <code>network: true</code> and a step that stopped early both wait. A step in
 plan or read-only mode does not. A card
-also waits while an earlier agent is still alive, so two never work on one step.</p>
+also waits while an earlier agent is still alive, so two never work on one step,
+and the answer for the project does not count while the terminal it came from is
+still working.</p>
 <p><strong>A terminal</strong> waits when a change has no recorded result, came back with an
 error, or was left running in the background, and when a command Leg cannot judge
 has no recorded result. One that came back, with an error or without, is named to
@@ -755,7 +757,7 @@ A conversation you left with <code>/clear</code> or <code>/new</code> is read as
 you saw, and press <strong>It happened</strong> or <strong>It did not happen</strong>. Your answer goes to
 the next agent word for word, and the same question is never asked twice. The
 card then carries on by itself, unless you had paused it or a terminal of yours
-is working on it. In a terminal it is <code>leg card found &lt;id&gt; --happened yes|no --evidence &quot;…&quot;</code> or
+is working on it; then it carries on when that terminal ends. In a terminal it is <code>leg card found &lt;id&gt; --happened yes|no --evidence &quot;…&quot;</code> or
 <code>leg sessions found &lt;id&gt; …</code>.</p>
 <p>Two things Leg settles itself, by asking the other side first:</p>
 <ul>

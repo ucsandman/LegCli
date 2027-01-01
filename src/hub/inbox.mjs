@@ -5,13 +5,13 @@
 // kept from an earlier read say so.
 import { ADAPTER_CONTRACT, SourceError, revisionOf, time } from './contract.mjs'
 import { readHubConfig } from './config.mjs'
-import { humanAction } from '../orchestrator.mjs'
+import { carryOnSettled, humanAction } from '../orchestrator.mjs'
 import { contentHash } from '../fsx.mjs'
 import { ledgerAppend, listCards, readCard } from '../store.mjs'
 import { sameFolder, writePreferences } from '../preferences.mjs'
 import { treeOf } from '../artifact.mjs'
 import { readSession } from '../sessions.mjs'
-import { carriesOn, lookFirst, recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
+import { carriesOn, recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
 import { standing } from '../project.mjs'
 import leg, { cardRevision, foundRevision, terminalRevision } from './adapters/leg.mjs'
 import dashclaw from './adapters/dashclaw.mjs'
@@ -187,13 +187,9 @@ export async function answerStays(eventId, revision, actor) {
   return readCard(id)
 }
 
-// Every card of a project that stopped for a question nobody has to answer any
-// more. Without this it would stay paused with nothing in the inbox to say so.
+// Every card of a project that waited for that answer. One a terminal still
+// holds is picked up by the scheduler when that terminal ends.
 export function carryOn(repo, actor) {
   const mine = sameFolder(repo)
-  for (const c of listCards()) {
-    if (!c.repo || !mine(c.repo) || !carriesOn(c) || lookFirst(c).length) continue
-    // somebody else moved it in the meantime, and then it is not waiting for this
-    try { humanAction(c.card_id, 'resume', {}, actor, { expect: contentHash(c) }) } catch (err) { if (err.code !== 'CARD_CHANGED' && err.name !== 'IllegalTransition') throw err }
-  }
+  for (const c of listCards()) if (c.repo && mine(c.repo)) carryOnSettled(c, actor)
 }

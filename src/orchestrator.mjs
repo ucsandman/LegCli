@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { readJsonOr, withFileLock } from './fsx.mjs'
+import { contentHash, readJsonOr, withFileLock } from './fsx.mjs'
 import { IllegalTransition, transition } from './chain.mjs'
 import { stationIndex } from './pipeline.mjs'
 import { ensure as ensureWorktree } from './worktree.mjs'
@@ -21,7 +21,7 @@ import {
   RUNNER, BATON_ACTOR, readCard, readRuns, ledgerAppend, ledgerUpdate, cardDir, sleep,
 } from './store.mjs'
 import { scrub, updateRun } from './runner.mjs'
-import { agentAlive, foundLines, lookFirst, lookHow, lookWhy, outsideOf, RULES } from './outside.mjs'
+import { agentAlive, carriesOn, foundLines, lookFirst, lookHow, lookWhy, outsideOf, RULES } from './outside.mjs'
 import { prepareHarnessForHandoff, harnessLine } from './harness/index.mjs'
 import * as agentStation from './stations/agent.mjs'
 import * as testStation from './stations/test.mjs'
@@ -403,6 +403,15 @@ export function humanAction(id, action, payload = {}, actor = { type: 'human', i
   if (action === 'rerun') clearPrAttempt(join(cardDir(id), 'land'))
   if (['kill', 'pause', 'reassign', 'handoff_now', 'take_over'].includes(action) && card.status === 'running') killActiveRun(id)
   return next
+}
+
+// A card that stopped for a question nobody has to answer any more: the answer
+// came for its whole project, or while a terminal still held it. Without this it
+// would stay paused with nothing in the inbox to say so.
+export function carryOnSettled(card, actor) {
+  if (!carriesOn(card) || lookFirst(card).length) return false
+  // somebody else moved it in the meantime, and then it is not waiting for this
+  try { humanAction(card.card_id, 'resume', {}, actor, { expect: contentHash(card) }); return true } catch (err) { if (err.code !== 'CARD_CHANGED' && err.name !== 'IllegalTransition') throw err; return false }
 }
 
 // Kill the agent process of the active run. The run record gets

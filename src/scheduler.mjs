@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { conflicts } from './leases.mjs'
 import { canonPath, withFileLock } from './fsx.mjs'
-import { runCard, orphanedRun, unsettledRun, driverAlive } from './orchestrator.mjs'
+import { carryOnSettled, runCard, orphanedRun, unsettledRun, driverAlive } from './orchestrator.mjs'
 import { listCards, ledgerAppend, ledgerLog, sleep } from './store.mjs'
 import { readSession, isActive } from './sessions.mjs'
 import { pidfile, schedulerStatus, MAX_CONCURRENT } from './scheduler-status.mjs'
@@ -63,6 +63,8 @@ export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor
 
   async function tick() {
     state.ticks += 1
+    // now and then, because it reads the runs of every card that waits
+    if (state.ticks % 10 === 1) for (const c of listCards()) if (c.status === 'paused' && only(c)) carryOnSettled(c, actor)
     const cards = listCards()
     const landing = landingRepos(cards)
     const picked = pickRunnable(cards, { max, landing })

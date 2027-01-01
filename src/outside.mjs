@@ -107,7 +107,7 @@ const SETS_UP = {
 }
 const ALIAS = { 'netlify-cli': 'netlify', 'firebase-tools': 'firebase', 'aws-cdk': 'cdk', 'eas-cli': 'eas' }
 const READ_NEXT = /^(?:current-[\w-]+|whoami|get|list|ls|describe|show|view|status|logs?|history|versions?|info|tail|pull|diff|inspect|search|(?:get|list|describe|head|batch-get|search|lookup|read|fetch|find)-[\w-]+|[\w-]+-list)$/i
-const WORKS_THERE = new Set(['eas', 'sst', 'railway']) // their build, dev and init run on the other side
+const WORKS_THERE = new Set(['eas', 'sst', 'railway', 'amplify']) // their build, dev and init run on the other side
 const HUB_READ = /^(?:set-default|view|list|ls|status|diff|checks|checkout|download|watch|verify|clone|get|[\w-]+-list)$/i
 const MAILERS = new Set(['mail', 'mailx', 'sendmail', 'mutt', 'msmtp', 'swaks', 'himalaya', 'telnet', 'nc', 'ncat', 'netcat', 'ftp', 'sftp', 'lftp', 'ssh', 'plink', 'mosh', 'send-mailmessage'])
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd'])
@@ -136,13 +136,39 @@ const onlyLocal = (words) => { const at = words.filter((w) => isUrl(w) || LOCAL_
 // system, or from where a package manager puts its tools, is the real one.
 const INSTALLED = /^(?:\/(?:usr|bin|sbin|opt|mingw64)\/|(?:[A-Za-z]:|\/[a-z])?[\\/](?:Windows|Program Files)|.*(?:^|[\\/])(?:node_modules[\\/]\.bin|\.?venv[\\/](?:bin|Scripts)|vendor[\\/]bin|\.cargo[\\/]bin|\.local[\\/]bin)[\\/])/i
 const isOwn = (program) => program.startsWith('@') || (/[\\/]/.test(program) && !INSTALLED.test(program))
+const NAMES_A_SEND = (a) => /(?:^|[=,:_-])(?:deploy|publish|release|upload|push)(?:$|[,:_-])/i.test(a)
+// sed runs a program with its e command, or with the e behind a substitution
+function sedRuns(script) {
+  let runs = false
+  const rest = script.replace(/(^|[;{}\n\d$,!\s/])[sy]([^\w\s\\;])(?:\\.|(?!\2)[^\\])*\2(?:\\.|(?!\2)[^\\])*\2([\w]*)/g, (_, before, d, flags) => { runs ||= /e/.test(flags); return before }).replace(/\/(?:\\.|[^/\\])*\/[IM]*/g, '')
+  return runs || /(?:^|[;{}\n])[\d$,~+!\s]*e(?:\s|$)/.test(rest)
+}
+// A folder another machine serves: \\server\share, //server/share, or where a
+// share is usually mounted. Writing there is not work on this machine.
+const SHARE = /^(?:\\\\(?![.?]\\|wsl)[\w.$-]+[\\/]|\/\/(?!wsl)[\w.$-]+\/|\/(?:mnt\/[^/]{2,}|net|Volumes)\/)/i
+const WRITES_FILES = new Set('cp mv rm rmdir mkdir touch ln tee dd rsync install del copy move ren md rd new-item remove-item copy-item move-item rename-item clear-content set-content add-content out-file tee-object expand-archive compress-archive'.split(' '))
+function landsElsewhere(prog, args) {
+  if (!WRITES_FILES.has(prog)) return false
+  if (!/^(?:cp|copy|copy-item|rsync)$/.test(prog)) return args.some((a) => SHARE.test(a))
+  const named = args.findIndex((a) => /^-(?:des[a-z]*|t)$/i.test(a) || a === '--target-directory') // where the copy goes
+  const to = named >= 0 ? args[named + 1] : args.find((a) => a.startsWith('--target-directory='))?.split('=')[1] ?? plain(args).at(-1)
+  return SHARE.test(to ?? '')
+}
 // what some of the programs in LOCAL can do besides
 const REACHES = {
   openssl: (args) => /^(?:s_client|s_time|ocsp)$/.test(args[0] ?? ''),
-  ffmpeg: (args) => args.some((a, i) => isUrl(a) && args[i - 1] !== '-i' && !LOCAL_HOST.test(a)),
-  awk: (args) => args.some((a) => /\bsystem\s*\(|(?<!\|)\|&?\s*["']|["']\s*\|&?\s*getline|\/inet/.test(a)),
-  sqlite3: (args, said) => [...args, ...said].some((a) => /(?:^|\s)\.(?:shell|system|load)\b/.test(a)),
-  tar: (args) => args.some((a) => /^(?:-I|--(?:to-command|checkpoint-action|rsh-command|use-compress-program))/.test(a)),
+  ffmpeg: (args) => args.some((a, i) => /[a-z]:\/\//i.test(a) && args[i - 1] !== '-i' && !LOCAL_HOST.test(a)),
+  sed: (args) => args.some((a) => /^-(?:[nErsuz]*f|-file)/.test(a) || sedRuns(a.replace(/^--expression=/, ''))),
+  rg: (args) => args.some((a) => /^--(?:pre|hostname-bin)(?:=|$)/.test(a)),
+  sort: (args) => args.some((a) => /^--compress-program/.test(a)),
+  zip: (args) => args.some((a) => /^(?:-TT|--unzip-command)/.test(a)),
+  cmake: (args) => args.includes('-P') || args.some(NAMES_A_SEND),
+  ninja: (args) => args.some(NAMES_A_SEND),
+  tox: (args) => args.some(NAMES_A_SEND),
+  awk: (args) => args.some((a) => /^(?:-f|--file)/.test(a) || /\bsystem\s*\(|(?<!\|)\|&?\s*["']|["']\s*\|&?\s*getline|\/inet/.test(a)),
+  sqlite3: (args, said) => [...args, ...said].some((a) => /(?:^|\s)\.(?:shell|system|load)\b|(?:^|\s)\.(?:output|once|import)\b[^\n]*\|/.test(a)),
+  // name:path is a file on another machine, unless it is a drive
+  tar: (args) => args.some((a) => /^(?:-I|-F|--(?:to-command|checkpoint-action|rsh-command|use-compress-program|info-script|new-volume-script))/.test(a) || /^(?:--file=)?[\w.@-]{2,}:/.test(a)),
 }
 REACHES.gawk = REACHES.awk
 
@@ -155,8 +181,12 @@ const KNOWN_MODULES = new Set(`assert buffer child_process crypto events fs modu
 const RUNS = /\b(?:exec\w*|spawn\w*|system|popen|subprocess|child_process|check_output|check_call|Deno\.Command)\b/i
 // the same in PHP, Ruby and Perl, where most of it needs no module
 const REACHES_BARE = /`|%x\W|\bmail\b|http|curl|sock|(?<!File\.)\bopen\b|popen|system|exec|passthru|\bNet\b|LWP|ftp|\brequire|\binclude|\beval\b|\bfopen\b|file_(?:get|put)_contents|stream_|\buse\s+(?!strict|warnings|utf8|feature|v?5)/i
-const REACHES_OUT = /\b(?:fetch|https?|http2|requests|axios|urllib|urlretrieve|socket|net|tls|dgram|dns|websocket|eventsource|xmlhttprequest|undici|exec\w*|spawn\w*|posix_spawn\w*|startfile|system|popen|subprocess|child_process|open_connection|__import__|importlib|eval|import\(|require\((?!['"])|require\(['"]\.)|\bFunction\s*\(|\b(?:from|import)\s*(?:['"]\.|\.)|\bprocess\.binding\b/i
-const RUNS_IT = /\b(?:exec\w*|spawn\w*|system|popen|run|call|check_output|check_call|Command)\s*\(/gi
+const REACHES_OUT = /\b(?:fetch|https?|http2|requests|axios|urllib|urlretrieve|socket|net|tls|dgram|dns|websocket|eventsource|xmlhttprequest|undici|exec\w*|spawn\w*|posix_spawn\w*|startfile|system|popen|subprocess|child_process|create_subprocess_\w+|open_connection|create_connection|create_datagram_endpoint|(?:http|smtp|socket|datagram|syslog)handler|__import__|importlib|eval|import\(|require\((?!['"])|require\(['"]\.)|\bFunction\s*\(|\b(?:from|import)\s*(?:['"]\.|\.)|\bprocess\.binding\b/i
+const RUNS_IT = /\b(?:exec\w*|spawn\w*|create_subprocess_\w+|system|popen|run|call|check_output|check_call|Command)\s*\(/gi
+// An address that is not a web page: a bucket, a database, a queue. sqlite:// and file:// are files here.
+const PLACE_IN_CODE = /\b(?!(?:https?|file|sqlite|data|node|git)\b)([a-z][a-z0-9]*(?:\+[a-z0-9]+)*:\/\/[^\s'"`)]+)/gi
+// r'\\server\share', or the same with every backslash doubled
+const SHARE_IN_CODE = /\br(['"])\\\\[\w.$-]{2,}\\\w|['"]\\\\\\\\[\w.$-]{2,}\\\\/
 // The commands a piece of code starts, as far as its own texts spell them out.
 function startedIn(code) {
   return [...code.matchAll(RUNS_IT)].flatMap((m) => {
@@ -182,7 +212,8 @@ function codeKind(code, lang = 'node') {
   if (!here && others.length && /\.\s*(?:create|send|delete|publish|post|charge|refund|upload|deploy)\w*\s*\(/i.test(code)) return 'write'
   if (['php', 'ruby', 'perl'].includes(lang)) return REACHES_BARE.test(code) ? 'unknown' : 'local'
   if (here) return others.length || RUNS.test(code) || /\b(?:from|import|require\()\s*['"]?\./.test(code) ? 'unknown' : 'local'
-  return others.length || REACHES_OUT.test(code) ? 'unknown' : 'local'
+  const places = (code.match(PLACE_IN_CODE) ?? []).some((u) => !/^sqlite/i.test(u) && !LOCAL_HOST.test(u))
+  return others.length || places || SHARE_IN_CODE.test(code) || REACHES_OUT.test(code) ? 'unknown' : 'local'
 }
 
 // What an interpreter was asked to run. Its own flags end where its script
@@ -405,7 +436,10 @@ function curlShorts(args) {
 }
 // what an address, a quoted command or an envelope of a letter does besides asking
 const CURL_ACTS = /^--(?:(?:expand-)?(?:data|json|form)|upload-file|post-|body-|quote|postquote|prequote|mail-)/
-function webKind(prog, args) {
+function webKind(prog, given) {
+  const next = prog === 'curl' ? given.findIndex((a) => a === '--next' || a === '-:') : -1
+  if (next >= 0) return worst([given.slice(0, next), given.slice(next + 1)].map((a) => ({ kind: webKind(prog, a) }))).kind
+  const args = given
   const curl = ['curl', 'wget'].includes(prog)
   const short = prog === 'curl' ? curlShorts(args) : new Map()
   const named = args.findIndex((a) => /^-(?:me|cu)[a-z]*(?::|$)/i.test(a)) // -Method, or as much of it as PowerShell needs
@@ -420,6 +454,16 @@ function webKind(prog, args) {
   if (here || (asksHelp(args) && !args.some(isUrl))) return 'local'
   if (method && !/^(?:get|head|options)$/i.test(method)) return 'write'
   return sends || (!curl && args.some((a) => /^@[A-Za-z_]/.test(a))) ? 'write' : 'read'
+}
+
+// HTTPie and xh: a field, a file, a form or anything on stdin makes it a POST.
+function httpKind(args, body) {
+  if (onlyLocal(args)) return 'local'
+  const words = plain(args)
+  const method = words.find((a) => /^(?:get|head|options|post|put|patch|delete)$/i.test(a) || /^[A-Z]{3,}$/.test(a))
+  if (method && !/^(?:get|head|options)$/i.test(method)) return 'write'
+  const sends = words.some((a) => /^[\w.[\]-]+(?::?=(?!=)|@|=@|:=@)/.test(a) && !isUrl(a)) || args.some((a) => /^(?:-f|--form|--multipart|--raw)(?:=|$)/.test(a))
+  return sends || (body && !method && !args.includes('--ignore-stdin')) ? 'write' : 'read'
 }
 
 function hubKind(args) { // gh, glab
@@ -468,7 +512,13 @@ const SQL_KNOWN = new Set(`count sum avg min max coalesce nullif greatest least 
 const PG_LOOKS = /^pg_(?:size_\w+|\w+_size|get_\w+|is_\w+|stat_get_\w+|postmaster_start_time|encoding_to_char|\w+_is_visible|backend_pid|blocking_pids|current_\w+|last_\w+|typeof)$/
 const callsOwn = (sql) => [...sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*/g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/\b(?:as|with|recursive)\s+"?\w+"?\s*\(/gi, '(').matchAll(/([A-Za-z_][\w.]*)"?\s*\(/g)]
   .map((m) => m[1].toLowerCase().replace(/^pg_catalog\./, '')).some((f) => !SQL_KNOWN.has(f) && !PG_LOOKS.test(f))
-const sqlReads = (sql) => { const all = sql.split(';').filter((s) => s.trim()); return all.length > 0 && all.every((s) => /^\s*(?:(?:select|show|explain|describe|with|values)\b|\\[dl])/i.test(s) && !SQL_ACTS.test(s) && !callsOwn(s)) }
+// A line of psql's own starts with a backslash and ends with the line; only the
+// ones that list things are reads, and one behind a query decides where it goes.
+const PSQL_LISTS = /^\s*\\(?:d[A-Za-z]*|l|list)\+?(?:\s[^\\]*)?$/
+const sqlReads = (sql) => {
+  const all = sql.split(/;|\n(?=[ \t]*\\)|(?<=^[ \t]*\\[^\n]*)\n/m).filter((s) => s.trim())
+  return all.length > 0 && all.every((s) => PSQL_LISTS.test(s) || (/^\s*(?:select|show|explain|describe|with|values)\b/i.test(s) && !/\\/.test(s.replace(/'(?:[^']|'')*'/g, "''")) && !SQL_ACTS.test(s) && !callsOwn(s)))
+}
 function databaseKind(prog, args, { stdin, unseen, elsewhere }) {
   const host = flagValue(args, '-h', '--host', '-S') ?? args.map((a) => /^-h(.+)$/.exec(a)?.[1] ?? /\bhost(?:addr)?=(\S+)/.exec(a)?.[1]).find(Boolean) ?? null
   const places = [host, ...args.filter((a) => isUrl(a) || a.startsWith('$')), ...args.map((a) => /^(?:--[\w-]+=|-d)([a-z][\w+.-]*:\/\/.*)$/i.exec(a)?.[1])].filter((a) => a !== null && a !== undefined)
@@ -507,6 +557,9 @@ function dockerKind(args, elsewhere) {
   return DOCKER_LOCAL.test(pos[0]) && !/^(?:run|exec|start|restart|create|attach|update|bake)$/.test(/^(?:container|buildx)$/.test(pos[0]) ? pos[1] ?? '' : '') ? 'local' : 'unknown'
 }
 
+// what ACT does not hold because it can name a thing too, where a verb may stand
+const ACT_HERE = /^(?:apply|up|down|install|release|rollout|promote|redeploy|provision|bootstrap|init|taint|untaint|refresh|ship)$/i
+const PUBLISHES_BARE = new Set(['vercel', 'surge']) // with no verb at all
 const cliKind = (prog, args) => {
   const passesOn = /^(?:run|exec|ssh)$/.test(args[0] ?? '') && args.length > 2 // what follows is for another program
   if ((!passesOn && asksHelp(args)) || onlyTries(args) || (args.length === 1 && /^-[vV]$/.test(args[0]))) return 'read'
@@ -514,9 +567,10 @@ const cliKind = (prog, args) => {
   if (prog === 'wrangler' && args.includes('--local') && !args.includes('--remote')) return 'local'
   // the value of a flag is not the verb, and a verb taken for such a value still counts
   // where no plain word before it says what is asked
-  if (!(READ_FIRST.test(args[0]) && !WORKS_THERE.has(prog)) && args.some((a, i) => isValue(args, i) && ACT.test(a))) return 'write'
+  if (!(READ_FIRST.test(args[0]) && !WORKS_THERE.has(prog)) && args.some((a, i) => isValue(args, i) && (ACT.test(a) || ACT_HERE.test(a)))) return 'write'
   const pos = args.filter((a, i) => !a.startsWith('-') && !isValue(args, i)).map((a) => (/^[\w-]+(?::[\w-]+)+$/.test(a) ? a.split(':').pop() : a))
-  if (!pos.length) return prog === 'vercel' ? 'write' : 'read'
+  // a word that was taken for the value of a flag may be the verb, or what it works on
+  if (!pos.length) return PUBLISHES_BARE.has(prog) ? 'write' : plain(args).length ? 'unknown' : 'read'
   const there = prog === 'supabase' && args.some((a) => /^--(?:linked|db-url|project-ref)/.test(a))
   if (copiesDown(prog === 'aws' ? pos.slice(1) : pos) || (!there && [plain(args), pos].some((p) => SETS_UP[prog]?.test(p.slice(0, 2).join(' '))))) return 'read'
   if (GROUP_FIRST.has(prog)) {
@@ -541,6 +595,7 @@ function methodKind(word) {
   if (!own && SENDING_METHOD.test(name)) return { kind: 'write', what }
   return /^new$/i.test(name) || (own ? QUIET_TYPE.test(own[1]) && !/^start$/i.test(name) : QUIET_METHOD.test(name)) ? null : { kind: 'unknown', what }
 }
+const SHARE_IN_CALL = /::(?:Copy|Move|Replace|Write\w*|Append\w*|Create\w*|Delete)\([^)]*['"]\\\\(?![.?]\\)\w/i
 // a type of PowerShell's that opens a connection, where it is named as one
 const OPENS_CONNECTION = /(?:New-Object\s+(?:-\w+\s+)?["']?|\[)(?:System\.)?(?:Net\.(?!WebUtility|Dns\b|IP|ServicePoint|SecurityProtocol|NetworkInformation)[\w.]+|[\w.]*(?:WebClient|HttpClient|TcpClient|UdpClient|SmtpClient|WebSocket)\b)/i
 
@@ -581,12 +636,14 @@ function one(raw, ctx) {
   const stdin = []
   let input = null
   let words = []
+  let leaves = false
   for (let i = 0; i < raw.length; i++) {
     const w = raw[i]
     if (w.startsWith('\u0001')) { if (w.length > 1) stdin.push(bodies[Number(w.slice(1))]); continue }
     const m = /^(?:\d*|&)(<<<|<>|>>|>\||>|<)(.*)$/.exec(w)
     if (!m) { words.push(w); continue }
     const target = m[2] || raw[++i]
+    if (/^\/dev\/(?:tcp|udp)\/(?!localhost\/|127\.)/.test(target ?? '') || (m[1] !== '<' && m[1] !== '<<<' && SHARE.test(target ?? ''))) leaves = true
     if (m[1] === '<<<' && target) stdin.push(target)
     if (m[1] === '<') input = target
   }
@@ -615,7 +672,7 @@ function one(raw, ctx) {
   const [program, ...args] = words
   const named = bare(program).replace(/(.)@[\w.^~-]+$/, '$1') // wrangler@latest
   const prog = ALIAS[named] ?? named
-  const is = (kind) => [{ kind, what: tell([prog, ...args]) }]
+  const is = (kind) => [{ kind: kind === 'local' && (leaves || landsElsewhere(prog, args)) ? 'unknown' : kind, what: tell([prog, ...args]) }]
   const nested = (text, as = shell) => judgeAll(String(text), { ...ctx, shell: as, depth: ctx.depth + 1 })
   const codeRuns = (code) => worst([{ kind: codeKind(code, langOf(prog)) }, ...startedIn(code).flatMap((c) => nested(c, 'bash')).filter((r) => r.kind === 'write')]).kind
   // the commands this one is asked to start, as words of its own or as one text
@@ -628,7 +685,7 @@ function one(raw, ctx) {
   const spoken = /^(?:echo|printf|write-output)$/.test(bare(feeder)) ? fed.filter((a) => !/^-[neE]+$/.test(a)).join(' ') : null
   const piped = /^(?:cat|type|get-content|gc)$/.test(bare(feeder)) ? plain(fed)[0] : input
 
-  if (isValue || (powershell && /^\.[A-Za-z]\w*$/.test(program)) || (powershell ? /^(?:-|\[|[\d.]+,?$)/.test(program) : /^[\d.]+$/.test(program) && !args.length)) return [] // a value, a type or an operator
+  if (isValue || (powershell && /^\.[A-Za-z]\w*$/.test(program)) || (powershell ? /^(?:-|\[|[\d.]+,?$)/.test(program) : /^[\d.]+$/.test(program) && !args.length)) return leaves ? [{ kind: 'unknown', what: 'text sent to another machine' }] : [] // a value, a type or an operator
   // a program whose name is in a variable: what the line put there, or what the name says
   const variable = /^\$(?:env:)?\{?(\w+)\}?$/i.exec(program)?.[1]
   if (variable && ctx.vars.has(variable)) return nested(`${ctx.vars.get(variable)} ${given(args)}`)
@@ -655,6 +712,21 @@ function one(raw, ctx) {
     const each = args.flatMap((a, i) => { if (!/^-(?:exec|ok)(?:dir)?$/.test(a)) return []; const rest = args.slice(i + 1); const end = rest.findIndex((x) => x === ';' || x === '+'); return [end < 0 ? rest : rest.slice(0, end)] })
     return each.length ? each.flatMap((c) => one(c, ctx)) : is('local')
   }
+  if (prog === 'fd') {
+    const at = args.findIndex((a) => /^(?:-x|-X|--exec|--exec-batch)$/.test(a))
+    const tied = args.some((a) => /^(?:-[xX].|--exec(?:-batch)?=)/.test(a))
+    return at >= 0 && args[at + 1] ? one(args.slice(at + 1).filter((a) => a !== ';'), ctx) : is(tied ? 'unknown' : 'local')
+  }
+  if (prog === 'c8' || prog === 'nyc') { // they measure the program behind them
+    const at = args.findIndex((a) => !a.startsWith('-') && (OUTWARD.has(bare(a)) || RUNTIMES.has(bare(a)) || TOOLS.has(bare(a)) || LOCAL.has(bare(a))))
+    return at >= 0 ? one(args.slice(at), ctx) : is(!plain(args).length || /^(?:report|merge|instrument|check-coverage)$/.test(plain(args)[0]) ? 'local' : 'unknown')
+  }
+  if (prog === 'firebase' && args.includes('emulators:exec')) {
+    const scripts = args.filter((a) => /\s/.test(a) && !a.startsWith('-'))
+    return scripts.length ? scripts.flatMap((a) => nested(a)) : is('unknown')
+  }
+  if (prog === 'copy-item' && args.some((a) => /^-tos/i.test(a))) return is('write')
+  if (prog === 'import-module' && args.some((a) => /[\\/]|\.ps[md]?1$/i.test(a))) return is(fileKind(args.find((a) => /[\\/]|\.ps[md]?1$/i.test(a))))
   if (RUNTIMES.has(prog)) {
     const [sub, next] = plain(args)
     if (prog === 'deno') {
@@ -681,7 +753,7 @@ function one(raw, ctx) {
   if (prog === 'git') return [...is(gitKind(args)), ...gitStarts(args).flatMap((c) => nested(c, 'bash'))]
   if (prog === 'gh' || prog === 'glab') return is(hubKind(args))
   if (['curl', 'wget', 'invoke-restmethod', 'irm', 'invoke-webrequest', 'iwr'].includes(prog)) return is(webKind(prog, args))
-  if (['http', 'https', 'xh', 'httpie'].includes(prog)) return is(onlyLocal(args) ? 'local' : args.some((a) => /^(?:post|put|patch|delete)$/i.test(a) || /^[\w.-]+:?=/.test(a)) ? 'write' : 'read')
+  if (['http', 'https', 'xh', 'httpie'].includes(prog)) return is(httpKind(args, Boolean(stdin.length || input || raw.from)))
   if (['npm', 'pnpm', 'yarn'].includes(prog)) {
     const [sub] = plain(args)
     return ['exec', 'dlx', 'x'].includes(sub) ? one(args.slice(args.indexOf(sub) + 1).filter((a, i) => i || a !== '--'), ctx) : is(packageKind(prog, args))
@@ -735,11 +807,11 @@ function judgeAll(src, { shell, depth = 0, elsewhere = false, own = [], vars = n
     else if (/^\$\w+$/.test(c[0]) && c[1] === '=') set.set(c[0].slice(1), c.slice(2).join(' '))
   }
   const ctx = { bodies, shell, depth, own: [...own, ...defined], vars: set, elsewhere: elsewhere || ELSEWHERE.test(src) }
-  const opens = powershell && OPENS_CONNECTION.test(src) ? [{ kind: 'unknown', what: 'a connection PowerShell opens itself' }] : []
+  const opens = powershell && (OPENS_CONNECTION.test(src) || SHARE_IN_CALL.test(src)) ? [{ kind: 'unknown', what: SHARE_IN_CALL.test(src) ? 'a file PowerShell writes on another machine' : 'a connection PowerShell opens itself' }] : []
   return [...opens, ...cmds.flatMap((c) => one(c, ctx)), ...inner.flatMap((t) => judgeAll(t, { ...ctx, depth: depth + 1 }))]
 }
 // Lines only PowerShell has: a variable that is set with its $, or a Verb-Noun to start with.
-const LOOKS_POWERSHELL = /(?:^|[;\n{(|])\s*(?:\$[\w:.]+\s*[-+*/]?=(?!=)|(?:Get|Set|New|Remove|Select|Where|ForEach|Write|Test|Invoke|Start|Stop|Out|Join|Split|Copy|Move|ConvertTo|ConvertFrom|Measure|Sort|Format|Add|Import|Export)-[A-Z]\w+)/
+const LOOKS_POWERSHELL = /(?:^|[;\n{(|])\s*(?:\$[\w:.]+\s*[-+*/]?=(?!=)|(?:Get|Set|New|Remove|Select|Where|ForEach|Write|Test|Invoke|Start|Stop|Out|Join|Split|Copy|Move|ConvertTo|ConvertFrom|Measure|Sort|Format|Add|Import|Export)-[A-Z]\w+|\$[\w:.]+\(|\[[\w.]+\]::)/
 // Which shell a line is for is known when the tool says it. When it does not, a
 // quote after a backslash can mean two things, and the worse reading counts.
 export function judgeCommand(src, shell = null) {
@@ -1006,7 +1078,7 @@ const endSeen = (r) => r.status === 'exited' || (r.status === 'failed' && Boolea
 export const agentAlive = (r) => !endSeen(r) && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000) && pidAlive(r.agent_pid)
 // Which rules a written verdict was made with. Raise it when a command can be
 // judged differently, and what an older Leg wrote down is worked out again.
-export const RULES = 2
+export const RULES = 3
 const seen = new Map() // a run that ended does not change, and the board asks often
 function outsideNow(card, run) {
   if (run.outside?.rules === RULES) return run.outside
@@ -1243,7 +1315,9 @@ function terminalQuestion(id) {
   const o = terminalFacts(id)
   if (o.looked !== null && !o.ask.length && !o.unread.length) return null
   const why = !o.agent ? 'its record is gone, so what it did outside is unknown' : o.ask.length ? askWhy(o) : `Leg cannot read what ${unreadable(o)} did there, so what it did outside is unknown`
-  return { run: id, name: `Terminal ${id.split('-').pop()}`, terminal: id, adapter: o.agent ?? 'unknown', looked: o.looked, calls: o.ask, why, unjudged: !o.unread.length && onlyUnjudged({ looked: o.looked, calls: o.ask }) }
+  return { run: id, name: `Terminal ${id.split('-').pop()}`, terminal: id, adapter: o.agent ?? 'unknown', looked: o.looked, calls: o.ask, why,
+    // what a terminal does can still change while it works
+    unjudged: !isActive(readSession(id)) && !o.unread.length && onlyUnjudged({ looked: o.looked, calls: o.ask }) }
 }
 // Called where an agent is started, after the question is settled.
 export function keepTerminals(card) {

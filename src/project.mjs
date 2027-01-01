@@ -106,6 +106,8 @@ export async function standing(card, opts = {}) {
   if (uncertain) return { ...base, ...uncertain, state: 'uncertain', why: `${uncertain.why} Look before running it again.` }
   if (card.status === 'needs_approval') return { ...base, state: 'approval', why: `The next agent, ${stationOf(card)?.chain?.[card.leg]?.adapter ?? 'unknown'}, needs your approval.` }
   if (card.status === 'waiting_human') return { ...base, state: 'approval', why: `It waits for you at ${card.station}.` }
+  const holder = card.status === 'paused' && card.paused_for === 'outside' ? heldByLiveTerminal(card) : null
+  if (holder) return { ...base, state: 'paused', why: `Nothing is left to ask. It carries on by itself when the terminal ${holder} ends.` }
   if (card.status === 'paused') return { ...base, state: 'paused', why: 'It is paused. Only a person resumes it.' }
   if (card.status === 'failed') return { ...base, state: 'failed', why: card.failure === 'test' ? 'Its tests failed.' : `It failed${card.failure ? `: ${card.failure}` : ''}.` }
   const terminal = heldByLiveTerminal(card)

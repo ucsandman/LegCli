@@ -549,3 +549,48 @@ test('a pull request attempt that cannot be read is looked up on GitHub before o
     assert.equal(readFileSync(log, 'utf8'), 'pr list\n', 'nothing was opened')
   } finally { if (was === undefined) delete process.env.LEG_GH_BIN; else process.env.LEG_GH_BIN = was }
 })
+
+test('a flag in front of the verb does not hide the verb', () => {
+  waits(['ansible-playbook --become site.yml', 'ansible-playbook -b deploy.yml', 'ansible-playbook --diff playbooks/prod.yml', 'ansible-playbook -K provision.yml',
+    'terragrunt --terragrunt-non-interactive apply', 'terragrunt -auto-approve apply', 'kubectl --insecure-skip-tls-verify apply -f k8s/', 'kubectl --warnings-as-errors apply list',
+    'pulumi --logtostderr up', 'railway --detach up', 'amplify init --yes', 'amplify --yes init', 'helm --debug-more install list ./chart', 'surge --domain x.surge.sh', 'surge'])
+  flows(['kubectl -n prod get pods', 'kubectl --context staging get pods', 'aws --region us-east-1 s3 ls', 'helm --kube-context prod list', 'terraform -version', 'pulumi --stack dev preview', 'fly -a web logs', 'amplify status'])
+})
+
+test('a request with a file, a form or a piped body is not a read', () => {
+  waits(['http -f https://api.acme.com/upload file@report.pdf', 'http https://api.acme.com/upload file@report.pdf', 'http https://api.acme.com/items < item.json', `echo '{"a":1}' | http https://api.acme.com/items`, 'http --multipart https://api.acme.com/u doc@a.txt',
+    'cat body.json | xh https://api.acme.com/hooks', 'http https://api.acme.com/items <<< "{}"', 'http PURGE https://cdn.acme.com/a.css', `http --raw '{"a":1}' https://api.acme.com/items`, 'http https://api.acme.com/items name=x', 'http https://api.acme.com/items n:=1'])
+  flows(['http https://api.acme.com/items', 'http GET https://api.acme.com/items page==2', 'http https://api.acme.com/items Accept:text/html', 'http -f localhost:3000/upload file@report.pdf', 'echo x | http localhost:3000/items'])
+  waits(['curl -G https://a.acme.com -d q=1 --next -d x=1 https://b.acme.com/items', 'curl https://a.acme.com -: -X DELETE https://b.acme.com/1', 'curl http://localhost:3000 --next -d x=1 https://b.acme.com/items'])
+  flows(['curl -s https://a.acme.com --next -s https://b.acme.com', 'curl -d x=1 localhost:3000 --next -d y=1 localhost:3001'])
+})
+
+test('a harmless program that is asked to start another one is judged by that one', () => {
+  waits(['firebase emulators:exec "npm run deploy"', 'firebase emulators:exec --project prod "node scripts/seed.js"', 'firebase emulators:exec ./seed.sh', 'fd -e zip . dist -x curl -F file=@{} https://up.acme.com', 'fd . dist -X scp {} deploy@prod:/srv/',
+    'fd . dist --exec-batch ./send.sh', 'rg --pre ./send.sh foo', 'c8 npm publish', 'nyc --reporter text node scripts/sync.js', 'cmake --build build --target publish', 'cmake -P upload.cmake', 'ninja -C build deploy', 'tox -e release',
+    'sed -n "1e curl -X POST https://api.acme.com/x" file', `sed 's/.*/curl -d & api.acme.com/e' ids.txt`, 'sed -f send.sed ids.txt', 'awk -f send.awk ids.txt', 'sqlite3 app.db ".once |curl -d @- https://api.acme.com" "select 1"'])
+  flows(['firebase emulators:exec "npm test"', 'firebase emulators:start', 'fd -e ts src', 'fd . src -x wc -l', 'c8 node --test', 'c8 report', 'nyc npm test', 'cmake --build build --target test', 'cmake -S . -B build', 'ninja -C build', 'tox -e py312',
+    `sed -i 's/e/x/g' a.txt`, `sed -n '1,5p' a.txt`, `sed '/foo/d; s/ e / f /' a.txt`, `sed -E 's|a/b|e|' a.txt`, `awk -F, '{print $1}' a.csv`, 'sqlite3 app.db ".once out.csv" "select 1"'])
+})
+
+test('a file that lands on another machine is not local work', () => {
+  waits(['tar -czf backup@nas.acme.com:/backups/app.tgz ./data', 'tar -cf nas:/b/app.tar data', 'echo "deploy now" > /dev/tcp/ci.acme.com/9000', 'cat payload.bin > /dev/udp/10.0.0.5/514', 'exec 3<>/dev/tcp/ci.acme.com/9000',
+    'cp -r dist/* /mnt/prod-share/www/', 'rsync -a dist/ /Volumes/www/', 'echo up > //nas01/site/status.txt', 'rm -rf /mnt/prod-share/www/old'])
+  waits([String.raw`Copy-Item .\dist\* \\fileserver\wwwroot\ -Recurse`, String.raw`Copy-Item -Destination \\nas01\releases -Path .\a.zip`, String.raw`Set-Content \\fileserver\site\status.txt up`, String.raw`copy app.zip \\nas01\releases\v2`, String.raw`"up" > \\nas01\site\status.txt`,
+    String.raw`Copy-Item .\dist -Destination C:\www -ToSession $s`, String.raw`Import-Module .\tools\Publish-Release.psm1`, String.raw`[IO.File]::Copy('a.zip', '\\nas01\releases\a.zip')`], 'powershell')
+  waits(['$mail.Send()', String.raw`[IO.File]::Copy('a.zip', '\\nas01\releases\a.zip')`])
+  flows(['tar -czf app.tgz dist', 'tar -xf C:/tmp/app.tgz -C out', 'cp -r dist/* out/', 'cp /mnt/c/work/a.txt .', 'echo x > /dev/null', 'cat < /dev/tcp/localhost/3000', 'cp /mnt/prod-share/a.txt .'])
+  flows([String.raw`Copy-Item .\a.txt .\b.txt`, String.raw`Get-Content \\nas01\share\a.txt`, String.raw`Copy-Item \\nas01\share\a.txt .`, 'Import-Module Pester', String.raw`[IO.File]::Copy('a.txt', 'b.txt')`, String.raw`Set-Content \\?\C:\tmp\a.txt x`], 'powershell')
+})
+
+test('inline code that names another place, or starts a program its own way, is not local', () => {
+  waits([`python -c "import pandas as pd; pd.read_csv('a.csv').to_parquet('s3://prod-bucket/a.parquet')"`, `python -c "import pandas as pd; pd.read_csv('a.csv').to_sql('users', 'postgresql://db.acme.com/prod')"`,
+    `python3 -c "import asyncio; asyncio.run(asyncio.create_subprocess_shell('kubectl delete ns staging'))"`, `python -c "from logging.handlers import SMTPHandler; SMTPHandler(h, a, b, c).emit(r)"`, `python -c "import asyncio; asyncio.run(asyncio.create_subprocess_exec(*cmd))"`,
+    String.raw`python -c 'import shutil; shutil.copy("a.zip", r"\\nas01\releases\a.zip")'`])
+  flows([`python -c "import pandas as pd; pd.read_csv('a.csv').to_parquet('a.parquet')"`, `python -c "import pandas as pd; pd.read_csv('a.csv').to_sql('t', 'sqlite:///a.db')"`, String.raw`python -c "import re; print(re.sub(r'\d+\s', '', 'a 1 '))"`])
+})
+
+test('what a database client is told in its own words counts too', () => {
+  waits([String.raw`psql -h db.acme.com -c "\lo_unlink 16401"`, 'psql -h db.acme.com <<EOF\n\\dt\ndelete from users;\nEOF', 'psql -h db.acme.com <<EOF\n\\dt\n\\! curl -X POST https://api.acme.com\nEOF', String.raw`psql -h db.acme.com -c "select 'x' \gexec"`])
+  flows([String.raw`psql -h db.acme.com -c "\dt+"`, String.raw`psql -h db.acme.com -c "\d users"`, String.raw`psql -h db.acme.com -c "\l"`, 'psql -h db.acme.com <<EOF\n\\dt\nselect 1;\nEOF'])
+})

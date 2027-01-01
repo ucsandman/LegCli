@@ -640,7 +640,9 @@ setting a script of your own pauses the card when its step has to run again.
 outside, finished or not. If the record cannot be read, or a line of it was cut
 off, a step with `network: true` and a step that stopped early both wait. A step in
 plan or read-only mode does not. A card
-also waits while an earlier agent is still alive, so two never work on one step.
+also waits while an earlier agent is still alive, so two never work on one step,
+and the answer for the project does not count while the terminal it came from is
+still working.
 
 **A terminal** waits when a change has no recorded result, came back with an
 error, or was left running in the background, and when a command Leg cannot judge
@@ -656,7 +658,7 @@ Waiting means one question in the inbox: look where it would show, write what
 you saw, and press **It happened** or **It did not happen**. Your answer goes to
 the next agent word for word, and the same question is never asked twice. The
 card then carries on by itself, unless you had paused it or a terminal of yours
-is working on it. In a terminal it is `leg card found <id> --happened yes|no --evidence "…"` or
+is working on it; then it carries on when that terminal ends. In a terminal it is `leg card found <id> --happened yes|no --evidence "…"` or
 `leg sessions found <id> …`.
 
 Two things Leg settles itself, by asking the other side first:

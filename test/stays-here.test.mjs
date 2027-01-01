@@ -24,6 +24,7 @@ const { createSession, newSessionId, updateSession } = await import('../src/sess
 const { preferencesFile, readPreferences, staysHere, writePreferences } = await import('../src/preferences.mjs')
 const { StaleApproval, answerStays } = await import('../src/hub/inbox.mjs')
 const { legEvents } = await import('../src/hub/adapters/leg.mjs')
+const { createScheduler } = await import('../src/scheduler.mjs')
 
 const WES = { type: 'human', id: 'wes' }
 const build = (...chain) => [{ name: 'build', kind: 'agent', chain }]
@@ -157,4 +158,51 @@ test('what is saved is a folder and a yes or no, and a save about something else
   writeFileSync(preferencesFile(), JSON.stringify({ ...was, stays_here: 'everything' }))
   assert.deepEqual(readPreferences().stays_here, [])
   assert.equal(staysHere(repo), false, 'a file that says something else is not a yes')
+})
+
+async function terminal(repo, command, status) {
+  const file = join(HOME, `live${++n}.jsonl`)
+  writeFileSync(file, `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command } }] } })}\n`)
+  const sid = newSessionId('claude')
+  createSession({ id: sid, agent: 'claude', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })
+  updateSession(sid, { transcript_path: file, status, pid: process.pid, leg_started_at: new Date(Date.now() - 60000).toISOString() })
+  return sid
+}
+
+test('it does not start an agent while the terminal the card came from is still working', async () => {
+  const repo = initRepo('stays-')
+  const sid = await terminal(repo, 'node sync.js', 'running')
+  const id = await card(repo, build(NEXT))
+  ledgerUpdate(id, { patch: { lineage: { from: sid } } })
+  say(repo)
+  assert.equal((await runCard(id)).status, 'paused')
+  assert.equal(launched(id), 0)
+  assert.ok(!(await rowOf(id)).action?.stays, 'the answer is not offered where it would not settle it')
+  const scheduler = createScheduler()
+  for (let i = 0; i < 12; i++) await scheduler.tick()
+  assert.equal(readCard(id).status, 'paused')
+  updateSession(sid, { status: 'ended' })
+  for (let i = 0; i < 20 && readCard(id).status === 'paused'; i++) await scheduler.tick()
+  assert.notEqual(readCard(id).status, 'paused', 'the terminal ended, and nothing is left to ask')
+})
+
+test('a card that a terminal held back when the answer came carries on once that terminal ends', async () => {
+  const repo = initRepo('stays-')
+  const [first, held, stopped] = [await paused(repo, 'node sync.js'), await paused(repo, 'node sync.js'), await paused(repo, 'node sync.js')]
+  const sid = await terminal(repo, 'ls', 'running')
+  ledgerUpdate(held, { patch: { terminals: { [sid]: { clear: true, looked: 1, ask: [], done: [], answers: [], unread: [] } } } })
+  ledgerUpdate(stopped, { status: 'running' })
+  humanAction(stopped, 'pause', {}, WES)
+  const row = await rowOf(first)
+  await answerStays(row.id, row.action.revision, WES)
+  humanAction(first, 'kill', {}, WES)
+  assert.equal(readCard(held).status, 'paused')
+  assert.match((await rowOf(held)).detail, /carries on .*when .*terminal/i, 'the inbox says what it waits for')
+  const scheduler = createScheduler()
+  for (let i = 0; i < 12; i++) await scheduler.tick()
+  assert.equal(readCard(held).status, 'paused')
+  updateSession(sid, { status: 'ended' })
+  for (let i = 0; i < 20 && readCard(held).status === 'paused'; i++) await scheduler.tick()
+  assert.notEqual(readCard(held).status, 'paused')
+  assert.equal(readCard(stopped).status, 'paused', 'a card a person paused stays where they left it')
 })
