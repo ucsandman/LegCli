@@ -5,7 +5,7 @@
 // only executes.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { contentHash, readJsonOr, withFileLock, writeJsonAtomic } from './fsx.mjs'
 import { birthOf, claimOwner, readClaim, runOwner, ownershipProblem, startupExpired, STARTUP_MS } from './ownership.mjs'
