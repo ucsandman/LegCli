@@ -6,9 +6,9 @@
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { conflicts } from './leases.mjs'
 import { canonPath, withFileLock } from './fsx.mjs'
-import { carryOnSettled, runCard, orphanedRun, unsettledRun, driverAlive } from './orchestrator.mjs'
+import { carryOnSettled, recoveryHold, runCard, orphanedRun, unsettledRun, driverAlive } from './orchestrator.mjs'
 import { listCards, ledgerAppend, ledgerLog, sleep } from './store.mjs'
-import { readSession, isActive } from './sessions.mjs'
+import { heldByLiveTerminal } from './sessions.mjs'
 import { pidfile, schedulerStatus, MAX_CONCURRENT } from './scheduler-status.mjs'
 
 export { pidfile, schedulerStatus, MAX_CONCURRENT }
@@ -51,10 +51,7 @@ export function pickRunnable(cards, { max = MAX_CONCURRENT, landing = new Set() 
 // not start a headless agent in a working tree an interactive one is still
 // writing to. The record is the same one the board reads to know a terminal
 // ended. The same goes for a terminal a person took the card over with.
-export function heldByLiveTerminal(card) {
-  const at = [...(card?.worktree_adopted && card.lineage?.from ? [card.lineage.from] : []), ...Object.keys(card?.terminals ?? {})]
-  return at.find((id) => { try { return isActive(readSession(id)) } catch { return false } }) ?? null
-}
+export { heldByLiveTerminal }
 
 // `only` narrows which cards this scheduler may drive (`leg project resume`);
 // every card still counts for the cap and the leases.
@@ -73,6 +70,7 @@ export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor
     for (const c of picked.start.filter(only)) {
       const terminal = heldByLiveTerminal(c)
       if (terminal) blocked.push({ card: c, conflicts: [], reason: `terminal ${terminal} is still running in this card's checkout` })
+      else if (driverAlive(c.card_id) || recoveryHold(c)) blocked.push({ card: c, conflicts: [], reason: 'ownership or prior run unresolved' })
       else start.push(c)
     }
     for (const b of blocked) {
@@ -89,7 +87,7 @@ export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor
     // test or land station left mid-way runs again, and a card that crashed
     // between `start` and its launch gets its leg. A card a live `card run`
     // is driving (its driver.lock names a live pid) is left to that process.
-    const reattach = cards.filter((c) => only(c) && ACTIVE.includes(c.status) && !state.inflight.has(c.card_id) && !driverAlive(c.card_id)
+    const reattach = cards.filter((c) => only(c) && ACTIVE.includes(c.status) && !state.inflight.has(c.card_id) && !heldByLiveTerminal(c) && !driverAlive(c.card_id) && !recoveryHold(c)
       && (c.status === 'handing_off' || stationKind(c) !== 'agent' || !unsettledRun(c.card_id) || orphanedRun(c.card_id)))
     for (const c of [...start, ...reattach]) {
       if (state.inflight.has(c.card_id)) continue

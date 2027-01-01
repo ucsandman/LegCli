@@ -13,7 +13,8 @@ import { join } from 'node:path'
 import { canonPath, realPath } from './fsx.mjs'
 import { treeIn, treeOf } from './artifact.mjs'
 import { cardDir, listCards, readCard, readEvents, readRuns } from './store.mjs'
-import { driverAlive, humanAction } from './orchestrator.mjs'
+import { driverAlive, humanAction, recoveryHold, whyLeft } from './orchestrator.mjs'
+import { ownershipProblem } from './ownership.mjs'
 import { lookFirst, lookWhy } from './outside.mjs'
 import { readPrAttempt } from './stations/pr.mjs'
 import { createScheduler, heldByLiveTerminal, schedulerStatus } from './scheduler.mjs'
@@ -95,14 +96,21 @@ export function uncertainEffect(card, { runs = readRuns(card.card_id), attempt =
 //   cancelled
 export async function standing(card, opts = {}) {
   const base = { id: card.card_id, title: card.title ?? card.task, status: card.status }
+  const driver = driverAlive(card.card_id)
+  if (driver === 'unknown') return { ...base, state: 'uncertain', why: 'Leg cannot verify who owns this card.' }
+  const runs = opts.runs ?? readRuns(card.card_id)
+  const problem = runs.find((r) => r.unread || r.status === 'uncertain')
+  if (problem) return { ...base, state: 'uncertain', why: ownershipProblem(problem) }
+  const latest = runs.at(-1)
+  const pending = latest && !driver && ownershipProblem(latest)
+  if (pending) return { ...base, state: 'uncertain', why: pending }
   if (card.status === 'done') {
     const v = await verification(card, opts)
     return { ...base, state: v.verified ? 'verified' : 'unverified', changed: v.changed, why: v.why }
   }
   if (card.status === 'killed') return { ...base, state: 'cancelled', why: 'A person stopped it.' }
-  const driver = driverAlive(card.card_id)
-  if (driver) return { ...base, state: 'running', why: driver === 'unknown' ? 'Leg cannot read who has it.' : `Process ${driver} has it.` }
-  const uncertain = uncertainEffect(card, opts)
+  if (driver) return { ...base, state: 'running', why: `Process ${driver} has it.` }
+  const uncertain = uncertainEffect(card, { ...opts, runs })
   if (uncertain) return { ...base, ...uncertain, state: 'uncertain', why: `${uncertain.why} Look before running it again.` }
   if (card.status === 'needs_approval') return { ...base, state: 'approval', why: `The next agent, ${stationOf(card)?.chain?.[card.leg]?.adapter ?? 'unknown'}, needs your approval.` }
   if (card.status === 'waiting_human') return { ...base, state: 'approval', why: `It waits for you at ${card.station}.` }
@@ -164,7 +172,11 @@ export async function resumeProject(id, { max, intervalMs = 500, actor = { type:
     try { humanAction(card, 'enqueue', {}, actor) } catch (err) { if (err.name !== 'IllegalTransition') throw err }
   }
   if (other || !mine.size) return { before, claimed: [...mine], left_to: other, after: before }
-  const settled = (c) => !['queued', 'running', 'handing_off'].includes(readCard(c)?.status)
+  const settled = (c) => {
+    const card = readCard(c)
+    return !['queued', 'running', 'handing_off'].includes(card?.status) || Boolean(whyLeft(c) ||
+      heldByLiveTerminal(card) || driverAlive(c) || recoveryHold(card))
+  }
   const scheduler = createScheduler({ ...(max ? { max } : {}), intervalMs, only: (c) => mine.has(c.card_id) })
   await scheduler.run({ until: (s) => s.inflight.size === 0 && [...mine].every(settled) })
   return { before, claimed: [...mine], left_to: null, after: await recoverProject(id) }

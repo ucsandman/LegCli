@@ -5,9 +5,11 @@
 // only executes.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { contentHash, readJsonOr, withFileLock } from './fsx.mjs'
+import { contentHash, readJsonOr, withFileLock, writeJsonAtomic } from './fsx.mjs'
+import { birthOf, claimOwner, readClaim, runOwner, ownershipProblem, startupExpired, STARTUP_MS } from './ownership.mjs'
+import { heldByLiveTerminal } from './sessions.mjs'
 import { IllegalTransition, transition } from './chain.mjs'
 import { stationIndex } from './pipeline.mjs'
 import { ensure as ensureWorktree } from './worktree.mjs'
@@ -73,6 +75,15 @@ function runJsonPath(id, n) { return join(cardDir(id), 'runs', String(n), 'run.j
 
 const latestRun = (id) => readRuns(id).at(-1) ?? null
 
+// Only the supervising process has the original child handle. A durable request
+// must target the exact run observed by the caller, including during startup.
+export function killActiveRun(id, run = latestRun(id)) {
+  if (!run?.run_id || run.card_id !== id || !['launching', 'running'].includes(run.status)) return false
+  return Boolean(updateRun(id, run.run, (cur) =>
+    cur?.run_id === run.run_id && cur.card_id === id && cur.run === run.run && ['launching', 'running'].includes(cur.status)
+      ? { ...cur, kill_requested: true } : null))
+}
+
 // A run whose verdict no orchestrator has consumed: the latest run has no
 // settled_at. Happens after `leg down` (agents killed, the supervisor wrote
 // its verdict, the server that would apply it was already gone) or a crashed
@@ -98,7 +109,7 @@ export function unappliedRun(id, card, adapter) {
 // these up; a live driver is left alone so two processes never apply one verdict.
 export function orphanedRun(id) {
   const r = unsettledRun(id)
-  return r && !(r.driver_pid && pidAlive(r.driver_pid)) ? r : null
+  return r && (!r.driver_pid || ['gone', 'reused'].includes(runOwner(r, 'driver'))) ? r : null
 }
 
 // The claim on a card: one file per card, created atomically ('wx') at the top
@@ -114,54 +125,55 @@ export function orphanedRun(id) {
 const held = new Map() // card id -> the token this process wrote
 function driverLockPath(id) { return join(cardDir(id), 'driver.lock') }
 
-// null is "nobody". A file that is there and cannot be read is somebody's: taken
-// for nobody's, it would put two agents on one card. One that holds half a claim
-// is what a process that died while writing leaves, and that one is nobody's.
-function readDriver(id) {
-  const d = readJsonOr(driverLockPath(id), { tries: 10 })
-  return d?.unread === 'broken' ? null : d
-}
+// A timeout is not evidence the other writer has died. Never steal a guard.
+const guarded = (id, fn) => withFileLock(driverLockPath(id) + '.guard', fn, { mustHold: true, staleMs: Infinity })
+const readDriver = (id) => readClaim(cardDir(id))
 
 // Why this process did not go on with a card, for whoever asked it to.
 const leftAlone = new Map()
 export const whyLeft = (id) => leftAlone.get(id) ?? null
 function leave(id, why) { leftAlone.set(id, why); log(`card ${id}${why}`) }
 
-// The pid of another live process driving this card, else null.
+// null means no current owner. Unknown blocks all automatic takeovers.
 export function driverAlive(id) {
-  const d = readDriver(id)
-  if (d?.unread) return 'unknown'
-  return d?.pid && d.pid !== process.pid && pidAlive(d.pid) ? d.pid : null
+  return claimOwner(id, readDriver(id))
 }
 
 function claimDriver(id) {
   const f = driverLockPath(id)
-  return withFileLock(`${f}.guard`, () => {
-    const d = readDriver(id)
-    if (d?.unread) return { ok: false, pid: `unknown (${d.unread})` }
-    if (d?.pid === process.pid && held.has(id)) return { ok: true }
-    if (d?.pid && d.pid !== process.pid && pidAlive(d.pid)) return { ok: false, pid: d.pid }
+  const birth = birthOf(process.pid)
+  if (!birth) return { ok: false, pid: 'unknown' }
+  return guarded(id, () => {
+    const owner = driverAlive(id)
+    if (owner || held.has(id)) return { ok: false, pid: owner || process.pid }
     const token = randomUUID()
-    writeFileSync(f, JSON.stringify({ pid: process.pid, token, at: new Date().toISOString() }) + '\n')
+    writeJsonAtomic(f, { card_id: id, pid: process.pid, birth, token, at: new Date().toISOString() }, { strict: true })
     held.set(id, token)
     return { ok: true }
-  }, { mustHold: true })
+  })
 }
 
 // Is the claim on this card still the one this process wrote?
 export function stillDriving(id) {
   const d = readDriver(id)
-  return d?.pid === process.pid && d.token === held.get(id)
+  return held.has(id) && d?.card_id === id && d.pid === process.pid && d.birth === birthOf(process.pid) && d.token === held.get(id)
 }
 
 function releaseDriver(id) {
-  if (stillDriving(id)) { try { unlinkSync(driverLockPath(id)) } catch {} }
-  held.delete(id)
+  try { guarded(id, () => { if (stillDriving(id)) unlinkSync(driverLockPath(id)) }) }
+  finally { held.delete(id) }
 }
 
-function patchRun(id, n, fields) {
-  if (!n) return
-  try { updateRun(id, n, (cur) => (cur ? { ...cur, ...fields } : null)) } catch {}
+function patchRun(id, n, fields, runId) {
+  if (!n || !stillDriving(id)) return null
+  return updateRun(id, n, (cur) => {
+    if (!cur || cur.run_id !== runId || !stillDriving(id)) return null
+    return { ...cur, ...fields }
+  })
+}
+
+function attachDriver(id, run) {
+  return patchRun(id, run.run, { driver_pid: process.pid, driver_birth: birthOf(process.pid), driver_fence: contentHash(held.get(id)) }, run.run_id)
 }
 
 function settleRun(id, run, card) {
@@ -169,43 +181,47 @@ function settleRun(id, run, card) {
   if (!run.run) return
   // read now, while the agent's own record of its calls is certain to be there,
   // unless the agent outlived its supervisor and may still add to it
-  patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: agentAlive(run) ? undefined : { ...outsideOf(card, run), rules: RULES }, verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
-}
-
-function pidAlive(pid) {
-  if (!pid) return false
-  try { process.kill(pid, 0); return true } catch { return false }
+  if (!patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: agentAlive(run) ? undefined : { ...outsideOf(card, run), rules: RULES }, verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } }, run.run_id)) {
+    throw new Error('Lost run ownership while settling the verdict')
+  }
 }
 
 const FINAL_RUN = ['exited', 'killed', 'failed', 'orphaned']
+const hold = (reason) => ({ held: true, reason })
 
-async function waitForRun(id, n, { pollMs = POLL_MS } = {}) {
-  let deadSince = null
-  let interrupted = null
+async function waitForRun(id, n, runId) {
+  const deadline = Date.now() + STARTUP_MS
+  let nextProbe = 0
+  let cancelledAt = null
   for (;;) {
-    let run = null
-    try { run = JSON.parse(readFileSync(runJsonPath(id, n), 'utf8')) } catch {}
-    if (run && FINAL_RUN.includes(run.status)) {
+    if (!stillDriving(id)) return hold('driver claim changed')
+    const run = readJsonOr(runJsonPath(id, n))
+    if (!run || run.unread || run.run !== n || run.card_id !== id || run.run_id !== runId) return hold('missing or changed run receipt')
+    if (FINAL_RUN.includes(run.status)) {
       if (run.status === 'orphaned' && !run.outcome) return { ...run, outcome: 'failed', handoff: true, signal: 'none', reason: 'supervisor died before the leg finished' }
+      if (!run.outcome && !run.refusal) return hold('supervisor did not record a verdict')
       return run
     }
-    const supervisorAlive = Boolean(run?.supervisor_pid) && pidAlive(run.supervisor_pid)
-    // A human acted on the card (kill, pause, hand off now, reassign): the leg
-    // is over for us. Wait for the supervisor to finish writing (it is
-    // classifying the kill) so the next leg's launch never finds this run
-    // still active, then report the interruption.
     const card = readCard(id)
-    if (card && card.status !== 'running') interrupted ??= { ...(run ?? {}), status: 'interrupted', outcome: 'killed', handoff: false }
-    if (interrupted && (!run || !supervisorAlive)) return interrupted
-    // A dead supervisor never writes `exited`; do not wait on it forever.
-    if (run && ['launching', 'running'].includes(run.status) && run.supervisor_pid && !supervisorAlive) {
-      deadSince ??= Date.now()
-      if (Date.now() - deadSince > 5000) {
-        patchRun(id, n, { status: 'orphaned' })
-        return { ...run, status: 'orphaned', outcome: 'failed', handoff: true, signal: 'none', reason: `supervisor pid ${run.supervisor_pid} died before the leg finished` }
+    if (!card || card.status !== 'running' || run.kill_requested) cancelledAt ??= Date.now()
+    if (cancelledAt && Date.now() - cancelledAt >= STARTUP_MS) return hold('cancellation is not confirmed')
+    if (run.status === 'launching') {
+      if (startupExpired(run) || Date.now() >= deadline) return hold('supervisor or child startup was not confirmed')
+    } else if (run.status === 'running') {
+      // Poll receipts cheaply. A deferred probe only allows waiting, never takeover.
+      if (Date.now() < nextProbe) { await sleep(Math.min(POLL_MS, 2000)); continue }
+      const owner = runOwner(run, 'supervisor')
+      nextProbe = Date.now() + 5000
+      if (owner === 'unknown') return hold('cannot verify supervisor identity')
+      if (owner !== 'live') {
+        const problem = ownershipProblem(run)
+        if (problem) return hold(problem)
+        const stopped = updateRun(id, n, (cur) => cur?.status === 'running' && contentHash(cur) === contentHash(run) && stillDriving(id)
+          ? { ...cur, status: 'orphaned' } : null)
+        if (stopped) return { ...stopped, outcome: 'failed', handoff: true, signal: 'none', reason: 'supervisor exited without a verdict' }
       }
-    } else deadSince = null
-    await sleep(pollMs)
+    } else return hold('unknown run state')
+    await sleep(Math.min(POLL_MS, 2000))
   }
 }
 
@@ -225,6 +241,9 @@ async function runLeg(card, station, worktree) {
   if (!entry) throw new Error(`no chain entry for leg ${card.leg} at ${station.name}`)
   const resumed = card.leg > 0 || card.resume_from_bundle === true
   const contractText = await renderContract({ card, station, leg: card.leg, entry, worktree, resumed, bounceReason: card.bounce_reason, outside: foundLines(card.card_id) })
+  const current = readCard(card.card_id)
+  if (!current || contentHash(current) !== contentHash(card) || !stillDriving(card.card_id) ||
+      heldByLiveTerminal(current) || recoveryHold(current)) return hold('checkout ownership or card changed')
   writeContract(worktree, contractText)
   let resumeText = null
   if (resumed) {
@@ -253,7 +272,8 @@ async function runLeg(card, station, worktree) {
     if (line) { try { ledgerAppend(card.card_id, { type: harness.proceed ? 'harness' : 'harness_blocked', station: station.name, leg: card.leg, summary: line, body: [...(harness.attention ?? []).map((a) => `attention ${a.component}: ${a.reason}`), ...(harness.dropped ?? []).map((d) => `dropped ${d.component}: ${d.item}: ${d.reason}`)].join('\n') || undefined }) } catch (err) { log(`harness event not recorded: ${scrub(String(err.message)).slice(0, 160)}`) } }
     if (!harness.proceed) return { status: 'failed', outcome: 'launch_failed', handoff: true, signal: 'none', reason: `strict harness policy refused ${entry.adapter}: ${harness.reason ?? harness.state}`, run: null, exit_code: null }
   }
-  const args = ['launch', '--card', card.card_id, '--adapter', entry.adapter, '--prompt-file', promptFile, '--cwd', worktree, '--driver-pid', String(process.pid), '--station', station.name, '--leg', String(card.leg)]
+  if (!stillDriving(card.card_id) || heldByLiveTerminal(readCard(card.card_id))) return hold('checkout ownership changed')
+  const args = ['launch', '--card', card.card_id, '--adapter', entry.adapter, '--prompt-file', promptFile, '--cwd', worktree, '--driver-pid', String(process.pid), '--driver-token', held.get(card.card_id), '--station', station.name, '--leg', String(card.leg)]
   if (entry.mode) args.push('--mode', entry.mode)
   if (entry.maxTurns) args.push('--max-turns', String(entry.maxTurns))
   if (entry.model) args.push('--model', String(entry.model))
@@ -271,13 +291,13 @@ async function runLeg(card, station, worktree) {
   if (Object.keys(extraEnv).length) args.push('--env-json', JSON.stringify(extraEnv))
   let launch
   try {
-    launch = JSON.parse(execFileSync(process.execPath, [RUNNER, ...args], { windowsHide: true, encoding: 'utf8', env: process.env }))
+    launch = JSON.parse(execFileSync(process.execPath, [RUNNER, ...args], { windowsHide: true, timeout: STARTUP_MS, encoding: 'utf8', env: process.env }))
+    if (!launch.ok || !launch.run_id) return hold('launcher did not acknowledge ownership')
   } catch (err) {
-    const text = String(err.stderr ?? err.stdout ?? err.message)
-    return { status: 'failed', outcome: 'launch_failed', handoff: true, signal: 'none', reason: scrub(text).slice(0, 300), run: null, exit_code: null }
+    return hold('launch outcome unknown: ' + scrub(String(err.stderr || err.code || 'no launcher response')).slice(0, 200))
   }
   if (card.resume_from_bundle) ledgerUpdate(card.card_id, { patch: { resume_from_bundle: false } })
-  const run = await waitForRun(card.card_id, launch.run)
+  const run = await waitForRun(card.card_id, launch.run, launch.run_id)
   return run
 }
 
@@ -309,6 +329,10 @@ export async function runCard(id, { actor = BATON_ACTOR } = {}) {
   let card = readCard(id)
   if (!card) throw new Error(`card not found: ${id}`)
   leftAlone.delete(id)
+  const terminal = heldByLiveTerminal(card)
+  if (terminal) { leave(id, `: terminal ${terminal} holds the checkout`); return card }
+  const problem = recoveryHold(card)
+  if (problem) { leave(id, ': ' + problem); return card }
   const claim = claimDriver(id)
   if (!claim.ok) {
     leave(id, ` is driven by pid ${claim.pid}; not attaching`)
@@ -320,7 +344,23 @@ export async function runCard(id, { actor = BATON_ACTOR } = {}) {
   } finally { releaseDriver(id) }
 }
 
+export function recoveryHold(card) {
+  const runs = readRuns(card.card_id)
+  for (const run of runs) {
+    if (run.unread || run.status === 'uncertain') return ownershipProblem(run)
+    if (['running', 'launching'].includes(run.status)) {
+      if (run !== runs.at(-1) || card.status !== 'running' || run.station !== card.station || run.leg !== card.leg) return 'A prior run is still unresolved.'
+      const issue = ownershipProblem(run)
+      if (issue) return issue
+    }
+  }
+  return null
+}
+
 async function driveCard(id, card, actor) {
+  const problem = recoveryHold(card)
+  if (problem) { leave(id, ': ' + problem); return card }
+  if (!stillDriving(id) || heldByLiveTerminal(card) || WAITING.includes(card.status)) return card
   if (card.status === 'backlog') card = step(id, 'enqueue', {}, actor)
   // A card born from "End, and keep going as a card" continues in the
   // terminal's own worktree, exactly where the terminal stopped (redesign G4).
@@ -338,7 +378,7 @@ async function driveCard(id, card, actor) {
   }
   for (;;) {
     card = readCard(id)
-    if (WAITING.includes(card.status) || !stillDriving(id)) return card
+    if (WAITING.includes(card.status) || !stillDriving(id) || heldByLiveTerminal(card)) return card
     if (card.status === 'handing_off') {
       // Recovering a crash mid-handoff: finish the handoff step.
       const st = card.pipeline[stationIndex(card.pipeline, card.station)]
@@ -398,10 +438,12 @@ export function humanAction(id, action, payload = {}, actor = { type: 'human', i
   // asking for the leg again outranks a verdict a crash kept from the card
   const last = ['rerun', 'reassign'].includes(action) ? latestRun(id) : null
   if (last?.settled_at) result.card.applied_run = last.run
+  const stopping = card.status === 'running' && ['kill', 'pause', 'reassign', 'handoff_now', 'take_over'].includes(action)
+  const target = stopping ? latestRun(id) : null
   const next = apply(id, card, result, actor, opts)
   // a person asking for the whole card again is the decision the PR record waits for
   if (action === 'rerun') clearPrAttempt(join(cardDir(id), 'land'))
-  if (['kill', 'pause', 'reassign', 'handoff_now', 'take_over'].includes(action) && card.status === 'running') killActiveRun(id)
+  if (target) killActiveRun(id, target)
   return next
 }
 
@@ -414,37 +456,8 @@ export function carryOnSettled(card, actor) {
   try { humanAction(card.card_id, 'resume', {}, actor, { expect: contentHash(card) }); return true } catch (err) { if (err.code !== 'CARD_CHANGED' && err.name !== 'IllegalTransition') throw err; return false }
 }
 
-// Kill the agent process of the active run. The run record gets
-// kill_requested so the supervisor classifies the exit as `killed` (a human
-// decision), not `stalled` or `failed`. A run still `launching` has no
-// agent_pid yet: its supervisor is killed with its whole tree instead, so an
-// agent it spawns a moment later dies with it rather than running a full leg
-// under a card the board already shows as killed.
-export function killActiveRun(id) {
-  const runsDir = join(cardDir(id), 'runs')
-  if (!existsSync(runsDir)) return false
-  let killed = false
-  const runs = readdirSync(runsDir).map(Number).filter((n) => Number.isInteger(n) && n > 0)
-  for (const n of runs) {
-    let run
-    try { run = JSON.parse(readFileSync(join(runsDir, String(n), 'run.json'), 'utf8')) } catch { continue }
-    if (!['launching', 'running'].includes(run.status)) continue
-    patchRun(id, n, { kill_requested: true })
-    if (run.agent_pid) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(run.agent_pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' })
-      else { try { process.kill(run.agent_pid, 'SIGKILL') } catch {} }
-      killed = true
-    } else if (run.supervisor_pid && pidAlive(run.supervisor_pid)) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(run.supervisor_pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' })
-      else { try { process.kill(-run.supervisor_pid, 'SIGKILL') } catch { try { process.kill(run.supervisor_pid, 'SIGKILL') } catch {} } }
-      killed = true
-    }
-  }
-  return killed
-}
-
 // Helpers handed to the station-kind modules (see src/stations/*.mjs).
 const OPS = {
   readCard, ledgerAppend, step, apply, transition, handoffOn, runLeg, waitForRun,
-  unsettledRun, unappliedRun, settleRun, ledgerUpdate, patchRun, pidAlive, log, leave, resolveTestCommand, runTestCommand, stillDriving,
+  unsettledRun, unappliedRun, settleRun, ledgerUpdate, attachDriver, log, leave, resolveTestCommand, runTestCommand, stillDriving,
 }

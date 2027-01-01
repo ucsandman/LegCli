@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { redact } from './redact.mjs'
-import { home, listCards, readRuns } from './store.mjs'
+import { home, listCards } from './store.mjs'
+import { killActiveRun } from './orchestrator.mjs'
 import { names as adapterNames, get as getAdapter, isFake } from './adapters/index.mjs'
 import { resolveChb, chbVersion } from './handoff.mjs'
 import { schedulerStatus, MAX_CONCURRENT } from './scheduler-status.mjs'
@@ -163,10 +164,7 @@ function killTree(pid) {
 function killActiveAgents() {
   let n = 0
   for (const card of listCards()) {
-    for (const run of readRuns(card.card_id)) {
-      if (!['launching', 'running'].includes(run.status)) continue
-      for (const pid of [run.agent_pid, run.supervisor_pid]) if (pidAlive(pid)) { killTree(pid); n += 1 }
-    }
+    if (killActiveRun(card.card_id)) n += 1
   }
   return n
 }
@@ -256,7 +254,7 @@ export async function down() {
   if (!pf) { out('leg', 'not running'); return 0 }
   const agents = killActiveAgents()
   const board = await stopBoard()
-  out('leg', `stopped (pid ${pf.pid}, port ${pf.port}${agents ? `, ${agents} agent process(es) killed` : ''}${board.stale ? ', stale pidfile' : ''})`)
+  out('leg', `stopped (pid ${pf.pid}, port ${pf.port}${agents ? `, ${agents} agent cancellation request(s)` : ''}${board.stale ? ', stale pidfile' : ''})`)
   return 0
 }
 

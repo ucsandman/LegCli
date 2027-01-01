@@ -3,17 +3,18 @@
 // the run is settled, and its verdict is applied to the card. `ops` are the
 // orchestrator's helpers; this module never imports the orchestrator.
 import { keepTerminals, lookFirst, lookHow, lookWhy } from '../outside.mjs'
+import { runOwner } from '../ownership.mjs'
 
 export async function run({ id, card, station, worktree, actor, ops }) {
-  const { unsettledRun, unappliedRun, ledgerUpdate, pidAlive, ledgerAppend, patchRun, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, leave, stillDriving } = ops
+  const { unsettledRun, unappliedRun, ledgerUpdate, ledgerAppend, attachDriver, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, leave, stillDriving } = ops
   const pending = unsettledRun(id)
-  if (pending?.driver_pid && pending.driver_pid !== process.pid && pidAlive(pending.driver_pid)) {
+  if (pending?.driver_pid && pending.driver_pid !== process.pid && !['gone', 'reused'].includes(runOwner(pending, 'driver'))) {
     leave(id, `: run ${pending.run} is driven by pid ${pending.driver_pid}; not attaching`)
     return { card, done: true }
   }
   if (pending) {
     ledgerAppend(id, { type: 'status', station: station.name, leg: card.leg, summary: `re-attached to run ${pending.run} (${pending.status}); no new leg launched` })
-    patchRun(id, pending.run, { driver_pid: process.pid })
+    if (!attachDriver(id, pending)) return { card, done: true }
   }
   const finished = pending ? null : unappliedRun(id, card, station.chain[card.leg]?.adapter)
   if (finished) ledgerAppend(id, { type: 'status', station: station.name, leg: card.leg, summary: `run ${finished.run} had already finished (${finished.outcome}) when Leg stopped; its verdict is applied now, no new leg launched` })
@@ -23,7 +24,11 @@ export async function run({ id, card, station, worktree, actor, ops }) {
   if (first.length) return { card: step(id, 'look_first', { why: lookWhy(first), how: lookHow(id) }, actor), done: true }
   const terminals = pending || finished ? null : keepTerminals(card)
   if (terminals) { ledgerUpdate(id, { patch: { terminals } }); card = readCard(id) }
-  const runRecord = pending ? await waitForRun(id, pending.run) : finished ?? await runLeg(card, station, worktree)
+  const runRecord = pending ? await waitForRun(id, pending.run, pending.run_id) : finished ?? await runLeg(card, station, worktree)
+  if (runRecord.held) {
+    leave(id, ': ' + runRecord.reason)
+    return { card: readCard(id), done: true }
+  }
   // fenced: another process holds this card's claim now, so the verdict is its to apply
   if (!stillDriving(id)) {
     leave(id, `: the claim moved to another process; run ${runRecord.run} is left to it`)

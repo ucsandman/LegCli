@@ -50,8 +50,12 @@ export function readRuns(id) {
   return readdirSync(dir).map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b)
     .map((n) => {
       const r = readJsonOr(join(dir, String(n), 'run.json'))
-      return r?.unread ? { run: n, status: 'unreadable', unread: r.unread } : r
-    }).filter(Boolean)
+      if (r === null) return { run: n, status: 'unreadable', unread: 'missing' }
+      if (r.unread || r.run !== n || (r.card_id && r.card_id !== id) || !r.status) {
+        return { run: n, status: 'unreadable', unread: r.unread ?? 'invalid' }
+      }
+      return r
+    })
 }
 
 export function readEvents(id) { return ledgerReadEvents(id) }
