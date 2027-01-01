@@ -27,14 +27,10 @@ jobs:
       - name: Independent live process identity
         timeout-minutes: 1
         run: node .github/recovery-probe.mjs identity
-      - name: Original detached startup and supervisor log
+      - name: Startup cancellation barriers and ownership probes
         if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        run: node .github/recovery-probe.mjs original
-      - name: Detached startup with canonical temp path
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        run: node .github/recovery-probe.mjs canonical
+        timeout-minutes: 2
+        run: node --test --test-concurrency=1 test/startup-cancel.test.mjs test/recovery-ownership.test.mjs
       - name: Registered fake child and supervisor teardown
         if: ${{ !cancelled() }}
         timeout-minutes: 2
