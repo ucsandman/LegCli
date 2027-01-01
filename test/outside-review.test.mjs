@@ -355,7 +355,7 @@ test('a card made from a terminal asks about a command Leg cannot judge that wen
   const from = async (slug, ...rows) => {
     const sid = newSessionId('claude')
     createSession({ id: sid, agent: 'claude', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })
-    updateSession(sid, { ...term({ transcript_path: keep(slug, ...rows) }), status: 'ended' })
+    updateSession(sid, { ...term({ transcript_path: keep(slug, ...rows), leg_started_at: new Date(Date.now() - 60000).toISOString() }), status: 'ended' })
     const { card_id: id } = await createCard({ task: slug, repo, slug, chain: 'fake-claude', leases: [`docs/${slug}.md`], queue: true })
     ledgerUpdate(id, { patch: { lineage: { from: sid } } })
     return id

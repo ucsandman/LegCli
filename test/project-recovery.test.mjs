@@ -100,9 +100,10 @@ before(async () => {
     await until(() => existsSync(ghLog), 'the pull request attempt', 60000)
   } catch (err) { throw new Error(`${err.message}\n${said.slice(-1500)}\n${JSON.stringify(Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.map(status)])))}`) }
   // the machine goes down: the driver, both supervisors and both agents
-  kill(driver.pid)
-  for (const id of [...ids.network, ...ids.cutoff]) { const r = runsOf(id)[0]; kill(r.supervisor_pid); kill(r.agent_pid) }
-  await sleep(500)
+  const pids = [driver.pid, ...[...ids.network, ...ids.cutoff].flatMap((id) => { const r = runsOf(id)[0]; return [r.supervisor_pid, r.agent_pid] })]
+  pids.forEach(kill)
+  // a killed process can take a while to be gone, and until then its work still counts as running
+  await until(() => pids.every((pid) => { try { process.kill(pid, 0); return false } catch (err) { return err.code === 'ESRCH' } }), 'the killed processes to be gone', 30000)
   first = await show()
 }, { timeout: 300000 })
 
