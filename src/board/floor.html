@@ -24,7 +24,13 @@
     <!-- the counts used to be here as well; every one of them is now the count
          beside its own station heading, where the rows it counts are. -->
     <div class="repos-status">repos: <span id="repos-list">-</span></div>
-    <a class="floor-link" href="/">Board</a>
+    <nav class="nav" id="nav" aria-label="Pages">
+      <a class="nav-link" href="/">Board</a>
+      <a class="nav-link" href="/inbox" data-owner>Inbox <span class="nav-count" id="nav-count" hidden></span></a>
+      <a class="nav-link" href="/projects" data-owner>Projects</a>
+      <a class="nav-link" href="/health" data-owner>Health</a>
+      <a class="nav-link" href="/floor" aria-current="page">Floor</a>
+    </nav>
   </div>
 </header>
 
@@ -132,6 +138,7 @@
 <div class="sysmsg" id="toast" aria-live="polite"></div>
 
 <!-- shared with the board, and read at load by floor.js under them -->
+<script src="nav.js" defer></script>
 <script src="strip.js" defer></script>
 <script src="entry.js" defer></script>
 <script src="floor.js" defer></script>

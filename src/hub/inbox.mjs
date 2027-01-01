@@ -1,0 +1,136 @@
+// The inbox: every source's events in one list, each thing once.
+//
+// A source that cannot be read never looks like a quiet one. Its state, its
+// last good read and how much that read covered travel with the list, and rows
+// kept from an earlier read say so.
+import { ADAPTER_CONTRACT, SourceError, revisionOf, time } from './contract.mjs'
+import { readHubConfig } from './config.mjs'
+import { humanAction } from '../orchestrator.mjs'
+import { readCard } from '../store.mjs'
+import { standing } from '../project.mjs'
+import leg, { cardRevision } from './adapters/leg.mjs'
+import dashclaw from './adapters/dashclaw.mjs'
+import agentComms from './adapters/agent-comms.mjs'
+import agnostic from './adapters/agnostic.mjs'
+import declick from './adapters/declick.mjs'
+
+export const ADAPTERS = [leg, dashclaw, agentComms, agnostic, declick]
+const RECENT_LIMIT = 60
+
+const newer = (a, b) => (time(a.at) ?? 0) >= (time(b.at) ?? 0)
+
+// One row per id, whatever order and however often a source repeats it.
+export function dedupe(events) {
+  const out = new Map()
+  for (const e of events) {
+    const prev = out.get(e.id)
+    const keep = !prev || newer(e, prev) ? e : prev
+    out.set(e.id, prev ? { ...keep, seen_in: [...new Set([...prev.seen_in, ...e.seen_in])] } : keep)
+  }
+  return [...out.values()]
+}
+
+// A handoff waiting for approval and the DashClaw request that carries it are
+// one thing to decide. They become one row only when DashClaw's request names
+// exactly the envelope the handoff log recorded; an action id alone could have
+// been reused for something else, and then both rows stay and neither offers
+// the other's review link.
+export function joinApprovals(events, dash) {
+  const byId = new Map(events.map((e) => [e.id, e]))
+  const gone = new Set()
+  const rows = events.map((h) => {
+    if (h.source !== 'agent-comms') return h
+    const d = h.refs.map((r) => byId.get(r)).find((e) => e?.source === 'dashclaw') ?? null
+    if (!h.binding) {
+      // the log has moved past the approval since DashClaw was last read
+      if (d && h.status !== 'expired' && (time(h.at) ?? 0) > (time(dash?.read_at) ?? 0)) gone.add(d.id)
+      return h
+    }
+    if (d && d.binding && d.binding !== h.binding.key) {
+      return { ...h, needs_you: true, problems: [...h.problems, 'DashClaw lists this action id for a different request. Do not approve either until you know why.'] }
+    }
+    if (d) {
+      gone.add(d.id)
+      return {
+        ...h, status: d.status, needs_you: d.needs_you, expires_at: h.expires_at && d.expires_at ? [h.expires_at, d.expires_at].sort()[0] : h.expires_at ?? d.expires_at,
+        detail: d.status === 'expired' ? 'Its approval window in DashClaw has closed.' : h.detail,
+        evidence: [...h.evidence, ...d.evidence], links: [...d.links, ...h.links], seen_in: [...new Set([...h.seen_in, ...d.seen_in])],
+        problems: d.binding ? h.problems : [...h.problems, 'Matched by action id only: DashClaw did not say which request it is for. Compare the two before approving.'],
+      }
+    }
+    if (dash?.state === 'ok' && dash.complete) return { ...h, needs_you: false, detail: `It is not among the pending approvals at ${dash.where}. The decision has not reached the handoff log yet.` }
+    return { ...h, detail: 'Waiting for approval in DashClaw, which Leg cannot check right now.' }
+  })
+  return rows.filter((e) => !gone.has(e.id))
+}
+
+const RANK = { waiting: 0, requested: 1, blocked: 2, conflict: 2, claimed: 2, failed: 3, unreadable: 4 }
+export function arrange(events) {
+  const at = (e) => time(e.at) ?? 0
+  const needs = events.filter((e) => e.needs_you).sort((a, b) => (time(a.expires_at) ?? Infinity) - (time(b.expires_at) ?? Infinity) || (RANK[a.status] ?? 5) - (RANK[b.status] ?? 5) || at(a) - at(b))
+  const active = events.filter((e) => !e.needs_you && ['requested', 'approved', 'running', 'blocked', 'waiting'].includes(e.status)).sort((a, b) => at(b) - at(a))
+  const recent = events.filter((e) => !needs.includes(e) && !active.includes(e)).sort((a, b) => at(b) - at(a))
+  return { needs, active, recent: recent.slice(0, RECENT_LIMIT), recent_total: recent.length }
+}
+
+export function createHub({ adapters = ADAPTERS, config = readHubConfig, now = Date.now } = {}) {
+  const cache = new Map() // adapter id -> { key, tried, good, good_at, error, inflight }
+
+  async function readOne(a, sources, { force = false } = {}) {
+    const cfg = a.always ? {} : sources[a.id]
+    const base = { id: a.id, label: a.label, reads: a.reads, capabilities: a.capabilities, where: null, read_at: null, error: null, note: null, volume: null, complete: false }
+    if (!cfg) return { ...base, state: 'unconfigured', events: [], health: null }
+    if (a.contract !== ADAPTER_CONTRACT) return { ...base, state: 'unavailable', error: `its adapter speaks version ${a.contract}; this Leg reads version ${ADAPTER_CONTRACT}`, events: [], health: null }
+    let where = null
+    try { where = a.where(cfg) } catch { /* a hand-edited config: the read says what is wrong */ }
+    const key = revisionOf(cfg)
+    let c = cache.get(a.id)
+    // a source pointed somewhere else starts over: its old rows are not stale, they are another system's
+    if (!c || c.key !== key) cache.set(a.id, c = { key, tried: 0, good: null, good_at: null, error: null, inflight: null })
+    if (force || now() - c.tried >= a.ttlMs) {
+      c.inflight ??= (async () => {
+        try { c.good = await a.read(cfg, { now: now() }); c.good_at = now(); c.error = null } catch (err) {
+          c.error = err instanceof SourceError ? err.message : `it could not be read (${err.code ?? err.name})`
+        } finally { c.tried = now(); c.inflight = null }
+      })()
+      await c.inflight
+    }
+    const state = c.error ? (c.good ? 'stale' : 'unavailable') : c.good?.stale ? 'stale' : 'ok'
+    const kept = Boolean(c.error)
+    return {
+      ...base, where, state, error: c.error, note: c.good?.note ?? null, volume: c.good?.volume ?? null, complete: Boolean(c.good?.complete) && !kept,
+      read_at: c.good_at ? new Date(c.good_at).toISOString() : null, health: c.good?.health ?? null,
+      events: (c.good?.events ?? []).map((e) => (kept ? { ...e, stale_since: new Date(c.good_at).toISOString() } : e)),
+    }
+  }
+
+  const publicSource = (s) => { const out = { ...s, events: s.events.length }; delete out.health; return out }
+  const readAll = async (opts) => { const sources = config(); return Promise.all(adapters.map((a) => readOne(a, sources, opts))) }
+
+  async function inbox(opts) {
+    const read = await readAll(opts)
+    const dash = read.find((s) => s.id === 'dashclaw')
+    const events = joinApprovals(dedupe(read.flatMap((s) => s.events)), dash).map((e) => { const out = { ...e }; delete out.binding; return out })
+    return { version: 1, ts: new Date(now()).toISOString(), ...arrange(events), total: events.length, sources: read.map(publicSource) }
+  }
+  async function health(opts) {
+    const read = await readAll(opts)
+    return { version: 1, ts: new Date(now()).toISOString(), sources: read.map((s) => ({ ...publicSource(s), health: s.health })) }
+  }
+  return { inbox, health, forget: (id) => cache.delete(id) }
+}
+
+export class StaleApproval extends Error {}
+
+// The inbox's only write: approve one of Leg's own cards, and only the exact
+// request that was on screen. Everything between the check and the transition
+// is synchronous, so nothing in this process can change the card in between.
+export async function approveCard(eventId, revision, actor) {
+  const id = /^leg:card:(card-[a-z0-9._-]+)$/i.exec(String(eventId))?.[1]
+  const card = id ? readCard(id) : null
+  if (!card) throw new StaleApproval('Leg can only approve its own cards, and this is not one it has.')
+  if ((await standing(card)).state !== 'approval') throw new StaleApproval('This card is no longer waiting for an approval. Nothing was approved.')
+  const now = readCard(id)
+  if (!now || typeof revision !== 'string' || cardRevision(now) !== revision) throw new StaleApproval('This card changed after the page showed it. Nothing was approved; read it again first.')
+  return humanAction(id, 'approve', {}, actor)
+}

@@ -7,7 +7,8 @@
 // so the checkout's own index, branch, objects and files are never touched,
 // and a commit of the same content keeps the same tree.
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -40,6 +41,41 @@ export async function treeOf(dir, { timeoutMs = 20000 } = {}) {
   } catch { return null } finally {
     if (tmp) await rm(tmp, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+// What git itself compares to decide whether a checkout moved: the commit, the
+// changed paths, and the size and time of each of those files. One cheap read,
+// against writing every file of the checkout into a tree again.
+async function movedMark(dir, timeoutMs) {
+  const out = await git(dir, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z'], {}, timeoutMs)
+  const paths = []
+  const rows = out.split('\0')
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    const before = { 1: 8, 2: 9, u: 10, '?': 1 }[r[0]] // fields in front of the path
+    if (before) paths.push(r.split(' ').slice(before).join(' '))
+    if (r[0] === '2') i++ // a rename carries its old path in a row of its own
+  }
+  const stats = await Promise.all(paths.map((p) => stat(join(dir, p)).then((x) => `${x.size}:${x.mtimeMs}`, () => 'gone')))
+  return createHash('sha256').update(JSON.stringify([out, stats])).digest('hex')
+}
+
+// treeOf for a page that polls. Each checkout is looked at once in half a
+// minute however many ask, and its tree is only written again after it moved.
+const recent = new Map() // dir -> { at, mark, tree, read }
+export function recentTree(dir, { maxAgeMs = 30000, now = Date.now(), timeoutMs = 20000 } = {}) {
+  const hit = recent.get(dir)
+  if (hit && now - hit.at < maxAgeMs) return hit.read
+  const next = { at: now, mark: null, tree: null, read: null }
+  next.read = (async () => {
+    if (!dir || !existsSync(dir)) return null
+    next.mark = await movedMark(dir, timeoutMs).catch(() => null)
+    next.tree = next.mark && hit?.mark === next.mark && hit.tree ? hit.tree : await treeOf(dir, { timeoutMs })
+    return next.tree
+  })()
+  recent.set(dir, next)
+  if (recent.size > 500) recent.delete(recent.keys().next().value)
+  return next.read
 }
 
 const TREE_LINE = /^tested tree ([0-9a-f]{40,64})$/m

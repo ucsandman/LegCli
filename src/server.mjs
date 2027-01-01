@@ -16,7 +16,7 @@ import { auditTrail, ACTOR_KINDS } from './audit.mjs'
 import { buildDigest, DEFAULT_SINCE } from './digest.mjs'
 import { createLimiter } from './ratelimit.mjs'
 import { realPath, canonPath } from './fsx.mjs'
-import { listCards, readCard, readRuns, readEvents, cardDir, home, ledgerAppend, ledgerUpdate } from './store.mjs'
+import { listCards, readCard, readRuns, readEvents, cardDir, home, isDemoHome, ledgerAppend, ledgerUpdate } from './store.mjs'
 import { saveSessionBundle } from './bundle.mjs'
 import { transcriptTail as claudeTranscriptTail } from './taps/claude.mjs'
 import { humanAction } from './orchestrator.mjs'
@@ -24,6 +24,10 @@ import { createCard, CardInputError } from './cards.mjs'
 import { IllegalTransition, availableActions, NON_TERMINAL, TERMINAL } from './chain.mjs'
 import { held } from './leases.mjs'
 import { PRESETS } from './presets.mjs'
+import { StaleApproval, approveCard, createHub } from './hub/inbox.mjs'
+import { buildProjects } from './hub/projects.mjs'
+import { PATH_SOURCES, connectSource, disconnectSource } from './hub/config.mjs'
+import { SourceError } from './hub/contract.mjs'
 import { names as adapterNames, get as getAdapter, isFake } from './adapters/index.mjs'
 import { createScheduler, schedulerStatus, MAX_CONCURRENT } from './scheduler.mjs'
 import { ensure as ensureWorktree, remove as removeWorktree, worktreeDirty } from './worktree.mjs'
@@ -836,7 +840,7 @@ function readBody(req) {
 }
 
 function serveStatic(res, urlPath) {
-  const map = { '/': 'index.html', '/board': 'index.html', '/board/': 'index.html', '/floor': 'floor.html', '/floor/': 'floor.html' }
+  const map = { '/': 'index.html', '/board': 'index.html', '/board/': 'index.html', '/floor': 'floor.html', '/floor/': 'floor.html', '/inbox': 'hub.html', '/projects': 'hub.html', '/health': 'hub.html' }
   const rel = map[urlPath] ?? urlPath.replace(/^\/+/, '')
   const boardDir = resolveBoardDir()
   const file = resolve(boardDir, rel)
@@ -1157,6 +1161,7 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
     }
     arm()
   }
+  const hub = createHub()
   let sched = null
   // ---- usage polling: one poller per LOGIN, not one per terminal ----
   // The terminals used to ask their agent's endpoint once a minute each, so a
@@ -1214,13 +1219,13 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
     const ownsSession = (s) => !shared || viewer.role === 'owner' || (s.owner ?? share.owner) === viewer.name
     const parts = path.split('/').filter(Boolean) // ['api', ...]
     if (!canCards && ['cards', 'floor', 'presets', 'adapters', 'leases', 'models'].includes(parts[1])) return send(res, 403, { error: 'the pipeline board belongs to the owner and the operators of this machine' })
-    if (!canMachine && ['trunk', 'history', 'worktrees', 'audit', 'digest'].includes(parts[1])) return send(res, 403, { error: 'this is the map of the machine itself: every repository path and every conversation on it. It belongs to the owner of this machine.' })
+    if (!canMachine && ['trunk', 'history', 'worktrees', 'audit', 'digest', 'inbox', 'projects', 'hub'].includes(parts[1])) return send(res, 403, { error: 'this is the map of the machine itself: every repository path and every conversation on it. It belongs to the owner of this machine.' })
     try {
       if (req.method === 'GET' && path === '/api/health') {
         const you = { ...viewer, share: { on: shared, people: shared ? share.people.length : 0 } }
         if (!canCards) return send(res, 200, { ok: true, version: VERSION, you })
         const cards = listCards()
-        return send(res, 200, { ok: true, pid: process.pid, version: VERSION, bind, port, home: canMachine ? home() : null, you, viewers: sse.clients.size, scheduler: { ...schedulerStatus(), in_process: Boolean(sched), max_concurrent: MAX_CONCURRENT }, tools: await detectTools(), columns: columnsFor(cards), cards: cards.length })
+        return send(res, 200, { ok: true, ...(isDemoHome() ? { demo: true } : {}), pid: process.pid, version: VERSION, bind, port, home: canMachine ? home() : null, you, viewers: sse.clients.size, scheduler: { ...schedulerStatus(), in_process: Boolean(sched), max_concurrent: MAX_CONCURRENT }, tools: await detectTools(), columns: columnsFor(cards), cards: cards.length })
       }
       if (req.method === 'GET' && path === '/api/adapters') return send(res, 200, { adapters: await adaptersInfo() })
       if (req.method === 'GET' && path === '/api/presets') return send(res, 200, { presets: PRESETS })
@@ -1674,6 +1679,37 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
         let d
         try { d = buildDigest({ since: url.searchParams.get('since') ?? DEFAULT_SINCE }) } catch (err) { return send(res, 400, { error: err.message }) }
         return send(res, 200, d)
+      }
+      // the hub (src/hub/): what needs a person across every connected system,
+      // the projects, and the health of the sources. Reads, except approving
+      // one of Leg's own cards, and naming a folder a source is read from.
+      if (req.method === 'GET' && path === '/api/inbox') return send(res, 200, await hub.inbox({ force: url.searchParams.get('fresh') === '1' }))
+      if (req.method === 'POST' && path === '/api/inbox/approve') {
+        const body = await readBody(req)
+        try {
+          const card = await approveCard(body.id, body.revision, actor)
+          hub.forget('leg')
+          return send(res, 200, { card: summarize(card) })
+        } catch (err) {
+          if (err instanceof StaleApproval || err instanceof IllegalTransition) return send(res, 409, { error: err.message })
+          throw err
+        }
+      }
+      if (req.method === 'GET' && path === '/api/projects') return send(res, 200, await buildProjects())
+      if (req.method === 'GET' && path === '/api/hub') return send(res, 200, await hub.health({ force: url.searchParams.get('fresh') === '1' }))
+      if (path === '/api/hub/sources' && ['POST', 'DELETE'].includes(req.method)) {
+        const body = await readBody(req)
+        // where the DashClaw key is sent is decided in a terminal, never by a page
+        if (!PATH_SOURCES.includes(body.id)) return send(res, 400, { error: body.id === 'dashclaw' ? 'DashClaw is connected from a terminal: leg hub connect dashclaw <url>' : `source is one of ${PATH_SOURCES.join(', ')}` })
+        try {
+          if (req.method === 'DELETE') disconnectSource(body.id)
+          else connectSource(body.id, body.path)
+        } catch (err) {
+          if (err instanceof SourceError) return send(res, 400, { error: err.message })
+          throw err
+        }
+        hub.forget(body.id)
+        return send(res, 200, await hub.health())
       }
       if (req.method === 'GET' && path === '/api/floor') return send(res, 200, floor(listCards()))
       if (req.method === 'GET' && path === '/api/trunk') return send(res, 200, trunkView(parseSince(url.searchParams.get('since'))))

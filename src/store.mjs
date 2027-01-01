@@ -24,6 +24,9 @@ export function home() {
   return leg
 }
 
+// A home scripts/demo-lifecycle.mjs made. Every page says so (src/board/nav.js).
+export const isDemoHome = () => existsSync(join(home(), 'demo.json'))
+
 export function cardDir(id) { return join(home(), 'cards', id) }
 
 export function readCard(id) {

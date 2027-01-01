@@ -2063,6 +2063,17 @@
     return regionEl
   }
 
+  // `/#session=<id>` from the inbox or the projects page opens that terminal's
+  // details, once, as soon as the first view that has it is on the page.
+  let wanted = (() => { const m = /^#session=(.+)$/.exec((typeof location !== 'undefined' && location.hash) || ''); try { return m ? decodeURIComponent(m[1]) : null } catch { return null } })()
+  function openFromLink(sessions) {
+    if (!wanted) return
+    const id = wanted
+    wanted = null
+    try { history.replaceState(null, '', location.pathname + location.search) } catch { /* the page is still the right one */ }
+    if (sessions.some((s) => s.session_id === id)) openSessionDrawer(id, 'details')
+    else sysMessage('That terminal is no longer on the board. Its conversation is in History.', 'warn')
+  }
   function openSessionDrawer(id, from) {
     drawer.id = id
     drawer.openedBy = from === 'details' ? 'details' : 'prompt'
@@ -3034,6 +3045,7 @@
     // the panel behind the expansion just changed: status, turns and what is
     // next live in the session view, so redraw the region from it
     if (drawer.id) { if (drawerSession()) renderDrawer({ timed: true }); else closeSessionDrawer() }
+    openFromLink(v.sessions || [])
   }
 
   async function refresh() {

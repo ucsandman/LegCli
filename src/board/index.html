@@ -27,7 +27,13 @@
         </div>
         <div class="sched-status" id="sched-status"></div>
       </div>
-      <a class="floor-link" href="/floor">Floor</a>
+      <nav class="nav" id="nav" aria-label="Pages">
+        <a class="nav-link" href="/" aria-current="page">Board</a>
+        <a class="nav-link" href="/inbox" data-owner>Inbox <span class="nav-count" id="nav-count" hidden></span></a>
+        <a class="nav-link" href="/projects" data-owner>Projects</a>
+        <a class="nav-link" href="/health" data-owner>Health</a>
+        <a class="nav-link" href="/floor">Floor</a>
+      </nav>
     </div>
   </header>
 
@@ -402,6 +408,7 @@
 <!-- strip.js and entry.js are shared with /floor and are read at load by the
      two files under them (the capacity tokens, the one-line entry), so they
      are first: deferred scripts run in document order. -->
+<script src="nav.js" defer></script>
 <script src="strip.js" defer></script>
 <script src="entry.js" defer></script>
 <script src="board.js" defer></script>

@@ -622,6 +622,20 @@ async function main() {
     process.exitCode = await projectCommand(bare ? 'ls' : cmd, bare ? parseArgs([cmd, ...rest]) : args, { out, die })
     return
   }
+  if (group === 'hub') {
+    // Which other systems the inbox and the Health page read (src/hub/).
+    const { hubCommand } = await import('../src/hub/cli.mjs')
+    const bare = typeof cmd === 'string' && cmd.startsWith('--')
+    process.exitCode = await hubCommand(bare ? 'status' : cmd, bare ? parseArgs([cmd, ...rest]) : args, { out, die })
+    return
+  }
+  if (group === 'desktop') {
+    // The same board in a window of its own (src/desktop.mjs).
+    const { desktop } = await import('../src/desktop.mjs')
+    const r = await desktop({ page: cmd, out })
+    if (!r.ok) die(1, r.error)
+    return
+  }
   if (group === 'scheduler') {
     const { createScheduler, schedulerStatus, pidfile, MAX_CONCURRENT } = await import('../src/scheduler.mjs')
     if (cmd === 'start') {
@@ -674,7 +688,7 @@ async function main() {
       const code = await attach(group, [cmd, ...rest].filter((x) => x !== undefined), { open: (process.env.LEG_NO_OPEN || process.env.BATON_NO_OPEN) !== '1' })
       process.exit(code)
     }
-    die(2, `unknown command "${group}" (claude|codex|agy|grok|sessions|ladder|history|worktrees|digest|resume|accounts|harness|license|share|up|down|status|open|card|project|scheduler|uninstall)`)
+    die(2, `unknown command "${group}" (claude|codex|agy|grok|sessions|ladder|history|worktrees|digest|resume|accounts|harness|license|share|up|down|status|open|desktop|hub|card|project|scheduler|uninstall)`)
   }
   const { PRESET_NAMES } = await import('../src/presets.mjs')
   out(`leg ${VERSION}, your coding agents, with a board alongside and a handoff when one hits its limit
@@ -711,6 +725,9 @@ async function main() {
   share status|on|add <name>|rotate <name>|rm <name>|off
                                 more than one human on the board, off by default
   down | status | open          the board
+  desktop [inbox|projects|health]   the board in a window of its own (Edge or Chrome, its own profile)
+  hub [status] | connect <source> <url or folder> | disconnect <source>
+                                other systems the inbox and Health page read: DashClaw, agent-comms, Agnostic AI, declick
   uninstall [--yes]             removes only what Leg added (~/.leg, and legacy ~/.baton)
   extras (v0.1 pipelines): up, card ..., scheduler ...   presets: ${PRESET_NAMES.join(', ')}`)
 }
