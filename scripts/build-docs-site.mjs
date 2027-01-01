@@ -115,10 +115,10 @@ const PAGES = [
   },
   {
     slug: 'readme',
-    nav: 'README',
-    source: 'README.md',
-    title: 'Leg README',
-    description: 'The complete Leg README as shipped in the npm package: what it does, what it reads, what it never touches, and the license.',
+    nav: 'Full guide',
+    source: 'docs/full-guide.md',
+    title: 'Leg full guide',
+    description: 'How Leg handles usage limits, sessions and handoffs, what it reads and what stays on your machine.',
   },
   {
     slug: 'changelog',

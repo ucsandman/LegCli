@@ -34,6 +34,7 @@
   },
   "surfaces": [
     "README.md",
+    "docs/full-guide.md",
     "site/llms.txt",
     "site/index.html",
     "docs/cli-contracts.md",
