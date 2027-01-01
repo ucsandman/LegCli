@@ -4,8 +4,10 @@
 // ledger with an actor; the chain machine (src/chain.mjs) decides, this file
 // only executes.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { withFileLock } from './fsx.mjs'
 import { transition } from './chain.mjs'
 import { stationIndex } from './pipeline.mjs'
 import { ensure as ensureWorktree } from './worktree.mjs'
@@ -13,6 +15,7 @@ import { renderContract, writeContract, legPrompt } from './contract.mjs'
 import { writeHandoff, loadResume } from './handoff.mjs'
 import { runCommandAsync } from './commands.mjs'
 import { landCard } from './land.mjs'
+import { clearPrAttempt } from './stations/pr.mjs'
 import { resolveTestCommand } from './mergequeue.mjs'
 import {
   RUNNER, BATON_ACTOR, readCard, ledgerAppend, ledgerUpdate, cardDir, sleep,
@@ -95,6 +98,12 @@ export function orphanedRun(id) {
 // once a leg has launched; before that (worktree add, the start step, the
 // contract) a card had no owner, and a `card run` beside a scheduler tick, or
 // two schedulers, could both launch a leg into one worktree.
+//
+// Taking over a dead driver's claim happens under a guard lock: two processes
+// that both saw the dead holder could delete each other's fresh claim and both
+// go on. Each claim carries a token, and a driver whose token is no longer in
+// the file applies nothing (stillDriving).
+const held = new Map() // card id -> the token this process wrote
 function driverLockPath(id) { return join(cardDir(id), 'driver.lock') }
 
 function readDriver(id) {
@@ -109,28 +118,26 @@ export function driverAlive(id) {
 
 function claimDriver(id) {
   const f = driverLockPath(id)
-  for (let i = 0; i < 3; i++) {
-    try {
-      writeFileSync(f, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }) + '\n', { flag: 'wx' })
-      return { ok: true }
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err
-    }
+  return withFileLock(`${f}.guard`, () => {
     const d = readDriver(id)
-    if (d?.pid === process.pid) return { ok: true }
-    if (d?.pid && pidAlive(d.pid)) return { ok: false, pid: d.pid }
-    // the holder died, or the file is not readable yet: a claim being written
-    // right now is younger than a second, a torn one from a crash is not
-    let stale = Boolean(d?.pid)
-    if (!stale) { try { stale = Date.now() - statSync(f).mtimeMs > 1000 } catch { stale = true } }
-    if (!stale) { const t = Date.now() + 50; while (Date.now() < t) { /* spin */ } continue }
-    try { unlinkSync(f) } catch {}
-  }
-  return { ok: false, pid: readDriver(id)?.pid ?? null }
+    if (d?.pid === process.pid && held.has(id)) return { ok: true }
+    if (d?.pid && d.pid !== process.pid && pidAlive(d.pid)) return { ok: false, pid: d.pid }
+    const token = randomUUID()
+    writeFileSync(f, JSON.stringify({ pid: process.pid, token, at: new Date().toISOString() }) + '\n')
+    held.set(id, token)
+    return { ok: true }
+  }, { mustHold: true })
+}
+
+// Is the claim on this card still the one this process wrote?
+export function stillDriving(id) {
+  const d = readDriver(id)
+  return d?.pid === process.pid && d.token === held.get(id)
 }
 
 function releaseDriver(id) {
-  if (readDriver(id)?.pid === process.pid) { try { unlinkSync(driverLockPath(id)) } catch {} }
+  if (stillDriving(id)) { try { unlinkSync(driverLockPath(id)) } catch {} }
+  held.delete(id)
 }
 
 function patchRun(id, n, fields) {
@@ -282,7 +289,8 @@ export async function runCard(id, { actor = BATON_ACTOR } = {}) {
     return card
   }
   try {
-    return await driveCard(id, card, actor)
+    // the card moved on while another process held it: start from what it is now
+    return await driveCard(id, readCard(id) ?? card, actor)
   } finally { releaseDriver(id) }
 }
 
@@ -304,7 +312,7 @@ async function driveCard(id, card, actor) {
   }
   for (;;) {
     card = readCard(id)
-    if (WAITING.includes(card.status)) return card
+    if (WAITING.includes(card.status) || !stillDriving(id)) return card
     if (card.status === 'handing_off') {
       // Recovering a crash mid-handoff: finish the handoff step.
       const st = card.pipeline[stationIndex(card.pipeline, card.station)]
@@ -358,6 +366,8 @@ export function humanAction(id, action, payload = {}, actor = { type: 'human', i
   if (!card) throw new Error(`card not found: ${id}`)
   const result = transition(card, action, payload)
   const next = apply(id, card, result, actor)
+  // a person asking for the whole card again is the decision the PR record waits for
+  if (action === 'rerun') clearPrAttempt(join(cardDir(id), 'land'))
   if (['kill', 'pause', 'reassign', 'handoff_now', 'take_over'].includes(action) && card.status === 'running') killActiveRun(id)
   return next
 }
@@ -394,5 +404,5 @@ export function killActiveRun(id) {
 // Helpers handed to the station-kind modules (see src/stations/*.mjs).
 const OPS = {
   readCard, ledgerAppend, step, apply, transition, handoffOn, runLeg, waitForRun,
-  unsettledRun, settleRun, patchRun, pidAlive, log, resolveTestCommand, runTestCommand,
+  unsettledRun, settleRun, patchRun, pidAlive, log, resolveTestCommand, runTestCommand, stillDriving,
 }

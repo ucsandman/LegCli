@@ -614,6 +614,14 @@ async function main() {
     }
     die(2, `unknown card command "${cmd}" (add|ls|show|run|rm|events|queue|pause|resume|kill|approve|handoff-now|rerun|reassign)`)
   }
+  if (group === 'project') {
+    // What is finished, checked, stuck or ready in one repo's cards, from the
+    // project id alone (src/project.mjs).
+    const { projectCommand } = await import('../src/project.mjs')
+    const bare = typeof cmd === 'string' && cmd.startsWith('--')
+    process.exitCode = await projectCommand(bare ? 'ls' : cmd, bare ? parseArgs([cmd, ...rest]) : args, { out, die })
+    return
+  }
   if (group === 'scheduler') {
     const { createScheduler, schedulerStatus, pidfile, MAX_CONCURRENT } = await import('../src/scheduler.mjs')
     if (cmd === 'start') {
@@ -666,7 +674,7 @@ async function main() {
       const code = await attach(group, [cmd, ...rest].filter((x) => x !== undefined), { open: (process.env.LEG_NO_OPEN || process.env.BATON_NO_OPEN) !== '1' })
       process.exit(code)
     }
-    die(2, `unknown command "${group}" (claude|codex|agy|grok|sessions|ladder|history|worktrees|digest|resume|accounts|harness|license|share|up|down|status|open|card|scheduler|uninstall)`)
+    die(2, `unknown command "${group}" (claude|codex|agy|grok|sessions|ladder|history|worktrees|digest|resume|accounts|harness|license|share|up|down|status|open|card|project|scheduler|uninstall)`)
   }
   const { PRESET_NAMES } = await import('../src/presets.mjs')
   out(`leg ${VERSION}, your coding agents, with a board alongside and a handoff when one hits its limit
@@ -696,6 +704,8 @@ async function main() {
   accounts ls|add <agent> <name>|rm|terms        optional second login for claude or codex
   harness status|enable|sync|check|explain|...   carry the source agent's rules, hooks, skills, agents, commands and MCP
                                 servers to the agent a hand-off lands on; off until enabled (leg harness help)
+  project ls|show <id>|resume <id>   one repo's cards from the project id alone: finished and checked, finished and
+                                not checked, waiting on you, and ready; resume starts only the ready ones
   license [status|activate <key>|deactivate|refresh]
                                 personal or team license status and management
   share status|on|add <name>|rotate <name>|rm <name>|off
