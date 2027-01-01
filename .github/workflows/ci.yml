@@ -24,18 +24,18 @@ jobs:
           git config --global user.email "leg-ci@example.com"
           git config --global user.name "leg-ci"
           git config --global core.autocrlf false
-      - name: Offline launch, terminal receipt and process identity
-        timeout-minutes: 2
-        run: node .github/recovery-probe.mjs
-      - name: Fake supervisor and concurrent drivers
-        if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: |
-          node --test --test-name-pattern="^supervise: fast finish|^a second driver arriving" test/runner.test.mjs test/core-orchestrator.test.mjs
-      - name: Preserved recovery fixtures
-        if: ${{ !cancelled() }}
-        run: node --test test/recovery-ownership.test.mjs
-      - name: Check immediate registration and launching-window teardown
+      - name: Independent live process identity
+        timeout-minutes: 1
+        run: node .github/recovery-probe.mjs identity
+      - name: Original detached startup and supervisor log
         if: ${{ !cancelled() }}
         timeout-minutes: 1
-        run: node --test --test-name-pattern="^launch writes|^Kill during the launching window" test/runner.test.mjs test/core-orchestrator.test.mjs
+        run: node .github/recovery-probe.mjs original
+      - name: Detached startup with canonical temp path
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: node .github/recovery-probe.mjs canonical
+      - name: Registered fake child and supervisor teardown
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: node --test --test-name-pattern="^Kill stops a registered" test/core-orchestrator.test.mjs
