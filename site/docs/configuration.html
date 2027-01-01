@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts">How it works</a></li>
 <li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration" aria-current="page">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -54,7 +55,7 @@
     </ul>
   </nav>
   <main id="doc" class="docs-body">
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#env">.env</a></li><li><a href="#interactive-sessions">Interactive sessions</a></li><li><a href="#core">Core</a></li><li><a href="#optional-syncs">Optional syncs</a></li><li><a href="#seller-and-checkout-site">Seller and checkout site</a></li><li><a href="#adapter-binary-overrides">Adapter binary overrides</a></li><li><a href="#accounts">Accounts</a></li><li><a href="#the-portable-harness">The portable harness</a></li><li><a href="#test-and-development-seams">Test and development seams</a></li><li><a href="#network-exposure">Network exposure</a></li><li><a href="#share-more-than-one-human">Share (more than one human)</a></li><li><a href="#card-level-options">Card-level options</a></li><li><a href="#see-also">See also</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#env">.env</a></li><li><a href="#interactive-sessions">Interactive sessions</a></li><li><a href="#core">Core</a></li><li><a href="#optional-syncs">Optional syncs</a></li><li><a href="#inbox-sources-and-the-desktop-window">Inbox sources and the desktop window</a></li><li><a href="#seller-and-checkout-site">Seller and checkout site</a></li><li><a href="#adapter-binary-overrides">Adapter binary overrides</a></li><li><a href="#accounts">Accounts</a></li><li><a href="#the-portable-harness">The portable harness</a></li><li><a href="#test-and-development-seams">Test and development seams</a></li><li><a href="#network-exposure">Network exposure</a></li><li><a href="#share-more-than-one-human">Share (more than one human)</a></li><li><a href="#card-level-options">Card-level options</a></li><li><a href="#see-also">See also</a></li></ul></nav>
 <h1 id="configuration"><a class="anchor" href="#configuration">Configuration</a></h1>
 <p>The user-facing settings Leg reads, the seller settings for its checkout
 site, and the card-level options that configure one card instead of the whole
@@ -450,6 +451,32 @@ permission, so it is always on.</p>
 <td>(none)</td>
 <td>DashClaw API key, sent as <code>x-api-key</code></td>
 <td><code>src/sync/dashclaw.mjs</code></td>
+</tr>
+</tbody></table>
+<h2 id="inbox-sources-and-the-desktop-window"><a class="anchor" href="#inbox-sources-and-the-desktop-window">Inbox sources and the desktop window</a></h2>
+<p>Which systems the inbox reads is saved in <code>hub.json</code> under <code>LEG_HOME</code> by
+<code>leg hub connect</code> or the Health page; see <a href="/docs/hub#connecting-a-system">hub.md</a>.
+It never holds a key.</p>
+<table>
+<thead>
+<tr>
+<th>variable</th>
+<th>default</th>
+<th>meaning</th>
+<th>read in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>LEG_HUB_DASHCLAW_KEY</code></td>
+<td>(none)</td>
+<td>API key for the DashClaw named with <code>leg hub connect dashclaw &lt;url&gt;</code>, used only to read pending approvals. Separate from <code>DASHCLAW_API_KEY</code> above, which is ignored here</td>
+<td><code>src/hub/adapters/dashclaw.mjs</code></td>
+</tr>
+<tr>
+<td><code>LEG_DESKTOP_BROWSER</code></td>
+<td>(none)</td>
+<td>full path of the Chromium browser <code>leg desktop</code> opens, tried before Edge and Chrome</td>
+<td><code>src/desktop.mjs</code></td>
 </tr>
 </tbody></table>
 <h2 id="seller-and-checkout-site"><a class="anchor" href="#seller-and-checkout-site">Seller and checkout site</a></h2>

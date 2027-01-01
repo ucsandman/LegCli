@@ -463,6 +463,20 @@ guest or an operator on a shared board does not see it.
 The board reads `~/.leg/sessions/*/session.json` over server-sent events; a
 session whose runner process is gone is marked `lost`, never shown as live.
 
+### Inbox, projects, health, and a window of its own
+
+Three more pages sit beside the board. **Inbox** is one list of what needs you:
+your terminals and cards, and, if you connect them, pending DashClaw approvals
+and handoffs between agents. It keeps "the agent says it is done" apart from
+"Leg ran the tests and they passed". **Projects** shows the terminals, cards,
+worktrees and overlaps per checkout. **Health** shows whether the systems you
+connected are answering. Leg only reads them.
+
+`leg desktop` opens the same board in its own window, with the Edge or Chrome
+you already have. To look around on demo data first:
+`node scripts/demo-lifecycle.mjs --window`. The [guide](docs/hub.md) has the
+rest, with the known gaps.
+
 ## Every conversation on this machine
 
 Claude Code, Codex, Grok, Antigravity and Copilot each keep their history in
@@ -612,6 +626,9 @@ leg share                            who is on the board (off by default; Team p
 leg share on [--bind tailscale|lan|<addr>] [--port N] [--tls-cert <f> --tls-key <f>] | off
 leg share add|rotate|rm <name> [--role owner|operator|guest]   one link per human, printed once
 leg open | down | status             the board
+leg desktop [inbox|projects|health|floor]   the board in a window of its own (Edge or Chrome)
+leg hub [status] | connect <source> <url or folder> | disconnect <source>   systems the inbox reads
+leg project ls | show <id> [--json] | resume <id> [--max N]   pick a project up from its id
 leg uninstall [--yes]
 ```
 
@@ -727,12 +744,14 @@ More in [docs/faq.md](docs/faq.md).
 | [Getting started](docs/getting-started.md) | you want `leg claude` running in five minutes |
 | [Concepts](docs/concepts.md) | sessions, accounts, bundles, and the v0.1 cards, stations, chains and leases |
 | [Board guide](docs/board-guide.md) | every word, number and button on the board explained |
+| [Inbox, projects, health](docs/hub.md) | one list across your agents' systems, the desktop window, connecting a system, known gaps |
 | [Configuration](docs/configuration.md) | environment variables and options |
 | [Portable harness](docs/harness.md) | carrying rules, hooks, skills, agents, commands and MCP servers to the agent a hand-off lands on: what moves, what does not, policies, ownership, secrets |
 | [History](docs/history.md) | `leg history` and `leg worktrees`: every conversation and checkout on this machine across agents, the support matrix, what is read and what is written |
 | [Adapters](docs/adapters.md) | what each CLI exposes and how Leg attaches to it |
 | [CLI contracts](docs/cli-contracts.md) | exact argv per CLI and the limit-signal table with sources |
 | [FAQ](docs/faq.md) | a question the others did not answer |
+| [Arena plan](docs/arena-plan.md) | how Leg would be compared with plain agents, and what is not tested yet |
 | [Demo](docs/DEMO.md) and [real run](docs/real-run.md) | the v0.1 handoff, fake and real |
 | [Vocabulary](docs/VOCABULARY.md) | statuses, outcomes and event types |
 | [Roadmap v2](docs/ROADMAP-v2.md) | where this is going |

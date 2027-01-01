@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+One inbox, a page per project, and a window of its own.
+
+- **Inbox.** One list of what needs you across your terminals, cards and, once
+  connected, DashClaw approvals and agent handoffs. Each thing appears once.
+  "Says done", "completed" and "checked by Leg" are three different words.
+  Leg's own cards can be approved there, bound to exactly what was shown;
+  a DashClaw approval opens DashClaw.
+- **Projects and Health.** Terminals, cards, worktrees and overlaps per
+  checkout, and whether each connected system answers. Nothing is read until
+  you connect it with `leg hub connect` or on the Health page.
+- **`leg desktop`** opens the board in its own Edge or Chrome window. Nothing
+  is installed, and the board still listens on this machine only.
+- **`leg project show|resume <id>`** sorts a project into checked, only
+  claimed, blocked and missing from its id alone, and starts only what is safe.
+- **A green test is tied to the files it ran on.** A later edit takes the card
+  out of checked.
+- **Nothing with an unknown outside effect is repeated.** A pull request cut off
+  halfway, or a network step that failed, waits for you. Before this, a restart
+  could open a second pull request.
+- **Two processes can no longer both take over a card whose driver died.**
+- The digest no longer says a card "is needs approval".
+
 ## 0.18.1 (2026-11-25)
 
 A board tab left open reads "While you were away" again when you come back to it.

@@ -591,6 +591,28 @@ shared cap: the `test` station's own bounces and the `land` station's
 bounces both increment `land_attempts`, so a card that never goes green
 cannot loop forever.
 
+## What counts as checked
+
+An agent saying it finished is a claim. Leg calls a card **checked** only when
+its `test` or `land` station ran the repository's test command after the agent
+stopped, it passed, and the files are still the ones it ran on. The station
+records the git tree it tested; one changed byte makes a different tree and
+takes the card out of checked, while committing the same content does not.
+
+Two things are never repeated on their own, because nobody knows whether they
+already happened:
+
+- **A pull request.** The attempt is written down before `gh` runs. If Leg dies
+  before the answer is recorded, the card waits for you instead of opening a
+  second one.
+- **A network step.** A leg with `network: true` that failed or stalled pauses
+  the card instead of handing it to the next agent. Look at what it did
+  outside, then Resume or Kill.
+
+`leg project show <id>` sorts a project's cards this way from the id alone, and
+`leg project resume <id>` starts only what is safe to start. See
+[hub.md](hub.md#projects).
+
 ## The ledger and actors
 
 `src/ledger.mjs` is the only writer of a card's on-disk state
@@ -623,6 +645,7 @@ stateDiagram-v2
     running --> waiting_human: leg:completed (next is human)
     running --> handing_off: leg:handoff (chain has a next leg)
     running --> failed: leg:handoff (chain exhausted)
+    running --> paused: leg:uncertain (network access, outcome unknown)
     running --> failed: leg:auth_failed
     running --> failed: leg:launch_failed
     running --> killed: leg:killed

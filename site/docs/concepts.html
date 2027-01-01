@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts" aria-current="page">How it works</a></li>
 <li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -54,7 +55,7 @@
     </ul>
   </nav>
   <main id="doc" class="docs-body">
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#sessions">Sessions</a></li><li><a href="#accounts">Accounts</a></li><li><a href="#usage-windows">Usage windows</a></li><li><a href="#handoff-interactive">Handoff (interactive)</a></li><li><a href="#the-portable-harness">The portable harness</a></li><li><a href="#the-resume-pointer">The resume pointer</a></li><li><a href="#share-more-than-one-human">Share (more than one human)</a></li><li><a href="#the-digest">The digest</a></li><li><a href="#cards-stations-and-pipelines">Cards, stations and pipelines</a></li><li><a href="#chains-and-legs">Chains and legs</a></li><li><a href="#adapters-and-modes">Adapters and modes</a></li><li><a href="#the-done-marker-contract">The DONE marker contract</a></li><li><a href="#outcomes-and-the-classifier">Outcomes and the classifier</a></li><li><a href="#handoff-bundles">Handoff bundles</a></li><li><a href="#worktrees">Worktrees</a></li><li><a href="#leases-and-the-scheduler">Leases and the scheduler</a></li><li><a href="#the-land-station">The land station</a></li><li><a href="#the-ledger-and-actors">The ledger and actors</a></li><li><a href="#card-status-state-diagram">Card status state diagram</a></li><li><a href="#see-also">See also</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#sessions">Sessions</a></li><li><a href="#accounts">Accounts</a></li><li><a href="#usage-windows">Usage windows</a></li><li><a href="#handoff-interactive">Handoff (interactive)</a></li><li><a href="#the-portable-harness">The portable harness</a></li><li><a href="#the-resume-pointer">The resume pointer</a></li><li><a href="#share-more-than-one-human">Share (more than one human)</a></li><li><a href="#the-digest">The digest</a></li><li><a href="#cards-stations-and-pipelines">Cards, stations and pipelines</a></li><li><a href="#chains-and-legs">Chains and legs</a></li><li><a href="#adapters-and-modes">Adapters and modes</a></li><li><a href="#the-done-marker-contract">The DONE marker contract</a></li><li><a href="#outcomes-and-the-classifier">Outcomes and the classifier</a></li><li><a href="#handoff-bundles">Handoff bundles</a></li><li><a href="#worktrees">Worktrees</a></li><li><a href="#leases-and-the-scheduler">Leases and the scheduler</a></li><li><a href="#the-land-station">The land station</a></li><li><a href="#what-counts-as-checked">What counts as checked</a></li><li><a href="#the-ledger-and-actors">The ledger and actors</a></li><li><a href="#card-status-state-diagram">Card status state diagram</a></li><li><a href="#see-also">See also</a></li></ul></nav>
 <h1 id="concepts"><a class="anchor" href="#concepts">Concepts</a></h1>
 <p>Two halves. The first four sections are the 0.2 way in: <code>leg claude</code> runs an
 interactive agent and Leg watches it. The rest is the v0.1 pipeline, which
@@ -674,6 +675,25 @@ handoff bundle&#39;s Open questions. <code>LEG_MAX_LAND_ATTEMPTS</code> (default
 shared cap: the <code>test</code> station&#39;s own bounces and the <code>land</code> station&#39;s
 bounces both increment <code>land_attempts</code>, so a card that never goes green
 cannot loop forever.</p>
+<h2 id="what-counts-as-checked"><a class="anchor" href="#what-counts-as-checked">What counts as checked</a></h2>
+<p>An agent saying it finished is a claim. Leg calls a card <strong>checked</strong> only when
+its <code>test</code> or <code>land</code> station ran the repository&#39;s test command after the agent
+stopped, it passed, and the files are still the ones it ran on. The station
+records the git tree it tested; one changed byte makes a different tree and
+takes the card out of checked, while committing the same content does not.</p>
+<p>Two things are never repeated on their own, because nobody knows whether they
+already happened:</p>
+<ul>
+<li><strong>A pull request.</strong> The attempt is written down before <code>gh</code> runs. If Leg dies
+before the answer is recorded, the card waits for you instead of opening a
+second one.</li>
+<li><strong>A network step.</strong> A leg with <code>network: true</code> that failed or stalled pauses
+the card instead of handing it to the next agent. Look at what it did
+outside, then Resume or Kill.</li>
+</ul>
+<p><code>leg project show &lt;id&gt;</code> sorts a project&#39;s cards this way from the id alone, and
+<code>leg project resume &lt;id&gt;</code> starts only what is safe to start. See
+<a href="/docs/hub#projects">hub.md</a>.</p>
 <h2 id="the-ledger-and-actors"><a class="anchor" href="#the-ledger-and-actors">The ledger and actors</a></h2>
 <p><code>src/ledger.mjs</code> is the only writer of a card&#39;s on-disk state
 (<code>$LEG_HOME/cards/&lt;id&gt;/</code>). Every event names an <strong>actor</strong>: <code>{type: &#39;agent&#39;, adapter}</code>, <code>{type: &#39;human&#39;, id}</code>, or <code>{type: &#39;baton&#39;}</code>. Each actor
@@ -700,6 +720,7 @@ scheduler must not start a leg in it).</p>
     running --&gt; waiting_human: leg:completed (next is human)
     running --&gt; handing_off: leg:handoff (chain has a next leg)
     running --&gt; failed: leg:handoff (chain exhausted)
+    running --&gt; paused: leg:uncertain (network access, outcome unknown)
     running --&gt; failed: leg:auth_failed
     running --&gt; failed: leg:launch_failed
     running --&gt; killed: leg:killed

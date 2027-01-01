@@ -62,6 +62,14 @@ test('an event delivered twice, or out of order, is one row with its latest stat
   assert.equal(dedupe([row('a'), row('b')]).length, 2)
 })
 
+test('the inbox itself counts a repeated event once, whichever source repeats it', async () => {
+  const twice = [row('leg:card:1', { needs_you: true, status: 'requested' }), row('leg:card:1', { needs_you: true, status: 'requested' })]
+  const { hub } = hubOf([fake('leg', async () => ({ events: twice, complete: true })), fake('agent-comms', async () => ({ events: [{ ...twice[0], source: 'agent-comms', seen_in: ['agent-comms'] }], complete: true }))])
+  const d = await hub.inbox()
+  assert.deepEqual([d.total, d.needs.length], [1, 1])
+  assert.deepEqual(d.needs[0].seen_in, ['leg', 'agent-comms'])
+})
+
 // ---- sources that are missing, late or wrong --------------------------------
 test('a source nobody connected is not read, and is not called unavailable', async () => {
   let reads = 0
@@ -393,7 +401,8 @@ test('the remembered tree is the real one after every kind of edit, including a 
 // ---- configuration ----------------------------------------------------------
 test('connecting a source stores an address and never a key; bad addresses are refused', () => {
   for (const u of ['http://dash.example.com', 'https://a:b@dash.example.com', 'ftp://x', 'nope', '']) assert.throws(() => resolveSource('dashclaw', u), SourceError, u)
-  for (const p of ['relative/path', '\\\\server\\share', '//server/share', HOME, '']) assert.throws(() => resolveSource('agent-comms', p), SourceError, p)
+  for (const p of ['\\\\server\\share', '//server/share']) assert.throws(() => resolveSource('agent-comms', p), /not a network path/, p)
+  for (const p of ['relative/path', HOME, '']) assert.throws(() => resolveSource('agent-comms', p), SourceError, p)
   assert.throws(() => resolveSource('constructor', HOME), SourceError)
   connectSource('dashclaw', 'https://dash.example.com/approvals?x=1')
   assert.deepEqual(readHubConfig(), { dashclaw: { url: 'https://dash.example.com' } })

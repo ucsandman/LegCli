@@ -51,6 +51,13 @@ const PAGES = [
     description: 'Every card, gauge, button and drawer on the Leg board, what each number means, and where the reading behind it came from.',
   },
   {
+    slug: 'hub',
+    nav: 'Inbox and projects',
+    source: 'docs/hub.md',
+    title: 'Leg inbox, projects and desktop window',
+    description: 'One list of what needs you across your coding agents, a page per project, the health of connected systems, and the board in its own window.',
+  },
+  {
     slug: 'configuration',
     nav: 'Configuration',
     source: 'docs/configuration.md',

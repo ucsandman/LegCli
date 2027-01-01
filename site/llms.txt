@@ -65,6 +65,7 @@ The source is public at https://github.com/ucsandman/legcli. These pages are the
 - Install and first run: https://legcli.com/docs/getting-started
 - How it works (sessions, bundles, the wall): https://legcli.com/docs/concepts
 - The board, panel by panel: https://legcli.com/docs/board-guide
+- Inbox, projects, health and the desktop window: https://legcli.com/docs/hub
 - Configuration and environment variables: https://legcli.com/docs/configuration
 - The portable harness: https://legcli.com/docs/harness
 - What Leg reads from each agent CLI, with sources: https://legcli.com/docs/cli-contracts

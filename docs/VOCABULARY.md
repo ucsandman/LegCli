@@ -209,7 +209,7 @@ across `src/chain.mjs`, `src/orchestrator.mjs`, `src/scheduler.mjs`,
 | `approval_needed` | the card is parked for Approve (gated leg or a PR was opened) |
 | `approved` | a human clicked Approve |
 | `reassigned` | a human changed the current leg's adapter/mode |
-| `paused` | a human clicked Pause |
+| `paused` | a human clicked Pause, or a leg with network access failed or stalled and another would have followed |
 | `resumed` | a human clicked Resume |
 | `killed` | a human clicked Kill |
 | `done` | the card finished all stations |
@@ -218,6 +218,31 @@ across `src/chain.mjs`, `src/orchestrator.mjs`, `src/scheduler.mjs`,
 | `status` | a status note that doesn't fit another type (e.g. "rerun from build leg 0") |
 | `harness` | the portable harness was prepared for the adapter about to run; the summary names the state, the body what was dropped |
 | `harness_blocked` | the strict harness policy refused the adapter; the leg fails as `launch_failed` and does not advance |
+
+## Card standings (`leg project show`, Projects page)
+
+Source: `src/project.mjs` `STATES`. Where a card stands for someone picking the
+project up, which is not the same as its status.
+
+| standing | meaning |
+|----------|---------|
+| `verified` | Leg ran the check after the agent stopped, it passed, and the files are the ones it ran on |
+| `unverified` | finished by its own account, or the files changed after the check |
+| `running` | a live driver holds it |
+| `claimable` | `leg project resume` may start it |
+| `approval` | waits for a person |
+| `paused` | paused by a person |
+| `failed` | failed, and only a person reruns it |
+| `uncertain` | cut off during a step with an outside effect; look before doing anything |
+| `cancelled` | killed |
+
+## Inbox statuses
+
+Source: `src/hub/contract.mjs` `STATUS_LABELS`: `requested`, `waiting`,
+`approved`, `running`, `blocked`, `conflict`, `claimed`, `completed`,
+`verified`, `failed`, `denied`, `expired`, `cancelled`, `lost`, `unreadable`.
+`claimed` is a completion whose own evidence does not hold. Sources are `ok`,
+`stale`, `unavailable` or `unconfigured`. See [hub.md](hub.md#inbox).
 
 ## Actor types
 

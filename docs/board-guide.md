@@ -1016,6 +1016,15 @@ disclosure it presses that control, and it only opens the ringed card when
 focus is on the page itself. At 400 px the page is one column: the row's
 actions move under its sentence and nothing scrolls sideways.
 
+## The other pages
+
+Board, Inbox, Projects, Health and Floor are links at the top right of every
+page; the number beside Inbox is how many things need you. [hub.md](hub.md)
+explains Inbox, Projects and Health, which belong to the owner: a guest's or an
+operator's page drops those three links.
+`/#session=<id>` opens one terminal's details and `/#card=<id>` one card's. A
+board running on demo data says so in a banner on every page.
+
 ## Keyboard and accessibility
 
 - Every interactive element (links, buttons, inputs, selects, textareas,
