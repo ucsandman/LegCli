@@ -1,4 +1,10 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "scout/ci-only-leg-recovery-20270101": false
+    }
+  },
+  "ignoreCommand": "exit 0",
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
