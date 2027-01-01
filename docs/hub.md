@@ -190,6 +190,11 @@ event shape and the status words.
   another program, the card stays held until that program exits.
 - Claims, leases and duplicate receipts between agents are enforced and tested
   in agent-comms. Leg shows what its log says.
-- The DashClaw adapter is tested against a local stand-in, not a live one.
+- The DashClaw adapter is tested against a local stand-in. Against a live one,
+  only its refusals were seen (2026-12-31): a missing and an unknown key both
+  show as unavailable, with the reason. DashClaw issues `admin` and `member`
+  keys and no read-only one, so the full check waits for your choice of key:
+  `node scripts/hub-live-check.mjs <https://your-dashclaw> --role member`. It
+  sends GET requests only and prints counts.
 - The desktop window has been opened on Windows 11 with Edge. macOS and Linux
   paths are written and untested.

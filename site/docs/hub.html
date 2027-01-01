@@ -285,7 +285,12 @@ destination itself only for pull requests and DashClaw records.</li>
 another program, the card stays held until that program exits.</li>
 <li>Claims, leases and duplicate receipts between agents are enforced and tested
 in agent-comms. Leg shows what its log says.</li>
-<li>The DashClaw adapter is tested against a local stand-in, not a live one.</li>
+<li>The DashClaw adapter is tested against a local stand-in. Against a live one,
+only its refusals were seen (2026-12-31): a missing and an unknown key both
+show as unavailable, with the reason. DashClaw issues <code>admin</code> and <code>member</code>
+keys and no read-only one, so the full check waits for your choice of key:
+<code>node scripts/hub-live-check.mjs &lt;https://your-dashclaw&gt; --role member</code>. It
+sends GET requests only and prints counts.</li>
 <li>The desktop window has been opened on Windows 11 with Edge. macOS and Linux
 paths are written and untested.</li>
 </ul>

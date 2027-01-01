@@ -247,6 +247,33 @@ test('a claude run is given its session id, so its record is found even when it 
   assert.equal(outsideOf(c, { ...lost, mode: 'plan' }).possible, false)
 })
 
+test('a claude that died without a word is still found by the id Leg gave it', async () => {
+  const bin = join(mkdtempSync(join(tmpdir(), 'claude-stub-')), 'claude.mjs')
+  const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'C--stub')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(bin, `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(join(dir, 'ID.jsonl'))}.replace('ID', process.argv[process.argv.indexOf('--session-id') + 1]), ${JSON.stringify(use('a', 'Bash', { command: 'gh pr create' }))})
+process.exitCode = 1
+`)
+  const was = process.env.LEG_CLAUDE_BIN
+  process.env.LEG_CLAUDE_BIN = bin
+  try {
+    const id = await card(build({ adapter: 'claude' }, { adapter: 'fake-codex' }))
+    await runCard(id)
+    assert.equal(launched(id), 1)
+    assert.match(readRuns(id)[0].outside.why, /gh pr create.*no recorded result/)
+  } finally { if (was === undefined) delete process.env.LEG_CLAUDE_BIN; else process.env.LEG_CLAUDE_BIN = was }
+})
+
+test('an answer that holds a secret is refused, and nothing is recorded', async () => {
+  const id = await card(build(NET('limit'), { adapter: 'fake-codex' }))
+  await runCard(id)
+  const before = readEvents(id).length
+  assert.throws(() => recordFound(id, { happened: 'yes', evidence: 'x-api-key: sk-abcdefgh12345678' }, WES), /holds a secret/)
+  assert.equal(readEvents(id).length, before)
+  assert.equal(readRuns(id)[0].found ?? null, null)
+})
+
 // ---- agy --------------------------------------------------------------------------
 // agy keeps one transcript per conversation. A result belongs to the call whose
 // place it has, and a line may be written before the line of its own call.
