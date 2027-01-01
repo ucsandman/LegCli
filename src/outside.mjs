@@ -6,13 +6,14 @@
 // for a comment, a release, a payment or a message. So before Leg starts an
 // agent on a card it reads what the earlier ones did, from the record each
 // client keeps of its own calls, and stops for a person when one of them wrote
-// something outside, or had the network and cannot be shown not to have.
+// something outside, or cannot be shown not to have. Harmless is what has to be
+// known here: a command, a verb or a method nobody listed is "unknown", and waits.
 //
 // The evidence that settles it is at the destination, not here. A person looks
 // there, says what they saw (`recordFound`), and the next agent is told.
 //
-// What this cannot see: a script of the project's own that posts somewhere, on
-// a step that was not marked `network`. docs/hub.md lists it with the others.
+// What this cannot see: a command it takes for harmless and that is not, such as
+// a test that posts somewhere. docs/hub.md lists it with the others.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { uptime } from 'node:os'
@@ -67,7 +68,7 @@ function readsByName(name, texts = null) {
   // "issue_read" names a thing and then the verb; "share_list" may share one
   if (words.slice(0, at).some((w) => ACT_OR_THING.test(w)) && !(at === words.length - 1 && /^(?:read|get|fetch)$/i.test(words[at]))) return false
   if (!words.some((w) => /^(?:query|sql)$/i.test(w)) || words.some((w) => /^(?:docs?|documentation)$/i.test(w))) return true
-  return texts !== null && !texts.some(acts)
+  return texts !== null && !texts.some((t) => acts(t) || (/^\s*(?:select\b|with\b[\s\S]*\bselect\b)/i.test(t) && callsOwn(t)))
 }
 // what it was asked to do, when it says so beside its name
 const asksToRead = (input) => Object.entries(input ?? {}).every(([k, v]) => {
@@ -93,16 +94,20 @@ const GIT_LOCAL = new Set(`add am apply archive bisect blame branch bundle cat-f
 const REMOTE_CLI = new Set(`vercel netlify wrangler fly flyctl heroku railway render firebase supabase neon neonctl stripe kubectl oc helm terraform tofu terragrunt pulumi ansible
   ansible-playbook aws gcloud gsutil bq az doctl linode-cli hcloud twilio slack sentry-cli eas expo surge gh glab hub jira linear shopify serverless sls sst cdk amplify cf copilot`.split(/\s+/))
 const GROUP_FIRST = new Set(['aws', 'gcloud', 'az', 'doctl'])
-const READ_FIRST = /^(?:get|list|ls|describe|show|view|status|logs?|plan|diff|validate|versions?|whoami|help|inspect|search|info|top|explain|cluster-info|api-resources|ps|history|outputs?|preview|checks?|pull|template|fmt|init|tail|head|cat|stat|du|lint|build|dev|watch|download|verify|completion|scan|wait|listen|synth|port-forward|proxy)$/i
+const READ_FIRST = /^(?:login|logout|get|list|ls|describe|show|view|status|logs?|plan|diff|validate|versions?|whoami|help|inspect|search|info|top|explain|cluster-info|api-resources|ps|history|outputs?|preview|checks?|pull|template|fmt|init|tail|head|cat|stat|du|lint|build|dev|watch|download|verify|completion|scan|wait|listen|synth|port-forward|proxy)$/i
 const AWS_READ = /^(?:scan|query|filter-[\w-]+|wait|presign|select-object-content)$/
 // a copy from a bucket to this machine
 const copiesDown = ([verb, from, to]) => /^(?:cp|sync|rsync)$/.test(verb ?? '') && /^(?:s3|gs):/.test(from ?? '') && Boolean(to) && !/^(?:s3|gs):/.test(to)
 // the part of a remote tool that only sets up this machine
-const SETS_UP = { gcloud: /^config$/, aws: /^configure$/, kubectl: /^config$/, oc: /^config$/, helm: /^repo$/, supabase: /^(?:start|stop|gen)$/, firebase: /^emulators:/, wrangler: /^types$/ }
+const SETS_UP = {
+  gcloud: /^(?:config|auth)\b/, aws: /^(?:configure|sso)\b/, kubectl: /^(?:config|kustomize)\b/, oc: /^(?:config|kustomize)\b/, helm: /^(?:repo|create|package|dep(?:endency)?|env|plugin)\b/,
+  terraform: /^workspace (?:select|list|show)\b/, tofu: /^workspace (?:select|list|show)\b/, firebase: /^emulators:/, wrangler: /^types\b/, sls: /^package\b/, serverless: /^package\b/,
+  supabase: /^(?:start|stop|gen|init|login)\b|^(?:migration (?:new|list)|db (?:reset|diff|start|lint)|functions (?:new|serve))\b/,
+}
 const ALIAS = { 'netlify-cli': 'netlify', 'firebase-tools': 'firebase', 'aws-cdk': 'cdk', 'eas-cli': 'eas' }
-const READ_NEXT = /^(?:current-[\w-]+|get|list|ls|describe|show|view|status|logs?|history|versions?|info|tail|pull|diff|inspect|search|(?:get|list|describe|head|batch-get|search|lookup|read|fetch|find)-[\w-]+|[\w-]+-list)$/i
+const READ_NEXT = /^(?:current-[\w-]+|whoami|get|list|ls|describe|show|view|status|logs?|history|versions?|info|tail|pull|diff|inspect|search|(?:get|list|describe|head|batch-get|search|lookup|read|fetch|find)-[\w-]+|[\w-]+-list)$/i
 const WORKS_THERE = new Set(['eas', 'sst', 'railway']) // their build, dev and init run on the other side
-const HUB_READ = /^(?:view|list|ls|status|diff|checks|checkout|download|watch|verify|clone|get|[\w-]+-list)$/i
+const HUB_READ = /^(?:set-default|view|list|ls|status|diff|checks|checkout|download|watch|verify|clone|get|[\w-]+-list)$/i
 const MAILERS = new Set(['mail', 'mailx', 'sendmail', 'mutt', 'msmtp', 'swaks', 'himalaya', 'telnet', 'nc', 'ncat', 'netcat', 'ftp', 'sftp', 'lftp', 'ssh', 'plink', 'mosh', 'send-mailmessage'])
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd'])
 const RUNTIMES = new Set(['node', 'python', 'python3', 'py', 'ruby', 'perl', 'php', 'deno', 'bun', 'tsx', 'ts-node'])
@@ -126,6 +131,20 @@ const isUrl = (w) => /^[a-z][a-z0-9+.-]*:\/\//i.test(w)
 // every address named is this machine's, and at least one is
 const onlyLocal = (words) => { const at = words.filter((w) => isUrl(w) || LOCAL_HOST.test(w) || /^["']?\$/.test(w)); return at.length > 0 && at.every((w) => LOCAL_HOST.test(w)) }
 
+// A program of the project's own can be called test or date. One from the
+// system, or from where a package manager puts its tools, is the real one.
+const INSTALLED = /^(?:\/(?:usr|bin|sbin|opt|mingw64)\/|(?:[A-Za-z]:|\/[a-z])?[\\/](?:Windows|Program Files)|.*(?:^|[\\/])(?:node_modules[\\/]\.bin|\.?venv[\\/](?:bin|Scripts)|vendor[\\/]bin|\.cargo[\\/]bin|\.local[\\/]bin)[\\/])/i
+const isOwn = (program) => program.startsWith('@') || (/[\\/]/.test(program) && !INSTALLED.test(program))
+// what some of the programs in LOCAL can do besides
+const REACHES = {
+  openssl: (args) => /^(?:s_client|s_time|ocsp)$/.test(args[0] ?? ''),
+  ffmpeg: (args) => args.some((a, i) => isUrl(a) && args[i - 1] !== '-i' && !LOCAL_HOST.test(a)),
+  awk: (args) => args.some((a) => /\bsystem\s*\(|(?<!\|)\|&?\s*["']|["']\s*\|&?\s*getline|\/inet/.test(a)),
+  sqlite3: (args, said) => [...args, ...said].some((a) => /(?:^|\s)\.(?:shell|system|load)\b/.test(a)),
+  tar: (args) => args.some((a) => /^(?:-I|--(?:to-command|checkpoint-action|rsh-command|use-compress-program))/.test(a)),
+}
+REACHES.gawk = REACHES.awk
+
 const SHELL_IN_CODE = /\b(?:gh|glab) (?:pr|mr|issue|release|repo) (?:create|merge|comment|edit|close|delete)\b|\b(?:npm|pnpm|yarn|cargo) publish\b|\bgit push\b[^\n'"`]*(?:--force|-f\b)/
 // modules that only work here, or that the two patterns below know; any other one may reach out
 const KNOWN_MODULES = new Set(`assert buffer child_process crypto events fs module os path perf_hooks process querystring readline stream string_decoder timers url util v8 vm worker_threads zlib
@@ -133,6 +152,9 @@ const KNOWN_MODULES = new Set(`assert buffer child_process crypto events fs modu
   math operator pathlib pickle platform pprint queue random re shutil signal socket sqlite3 statistics string struct subprocess sys tarfile tempfile textwrap threading time timeit tokenize traceback types typing
   unicodedata unittest urllib uuid xml zipfile zoneinfo numpy pandas matplotlib PIL yaml toml tomllib scipy openpyxl lxml bs4 cheerio typescript acorn marked esbuild vite sharp https net tls requests axios undici`.split(/\s+/))
 const RUNS = /\b(?:exec\w*|spawn\w*|system|popen|subprocess|child_process|check_output|check_call|Deno\.Command)\b/i
+// the same in PHP, Ruby and Perl, where most of it needs no module
+const REACHES_BARE = /`|%x\W|\bmail\b|http|curl|sock|(?<!File\.)\bopen\b|popen|system|exec|passthru|\bNet\b|LWP|ftp|\brequire|\binclude|\beval\b|\bfopen\b|file_(?:get|put)_contents|stream_|\buse\s+(?!strict|warnings|utf8|feature|v?5)/i
+const REACHES_OUT = /\b(?:fetch|https?|http2|requests|axios|urllib|urlretrieve|socket|net|tls|dgram|dns|websocket|eventsource|xmlhttprequest|undici|exec\w*|spawn\w*|posix_spawn\w*|startfile|system|popen|subprocess|child_process|open_connection|__import__|importlib|eval|import\(|require\((?!['"])|require\(['"]\.)|\bFunction\s*\(|\b(?:from|import)\s*(?:['"]\.|\.)|\bprocess\.binding\b/i
 const RUNS_IT = /\b(?:exec\w*|spawn\w*|system|popen|run|call|check_output|check_call|Command)\s*\(/gi
 // The commands a piece of code starts, as far as its own texts spell them out.
 function startedIn(code) {
@@ -144,17 +166,64 @@ function startedIn(code) {
     return said.length > 1 ? [given(said)] : said
   })
 }
+// The modules a piece of code asks for by name.
+const modulesIn = (code) => [
+  ...[...code.matchAll(/(?:\brequire\(|\bfrom|\bimport\s*\(?)\s*['"]([^'"]+)['"]/g)].map((m) => m[1]),
+  ...[...code.matchAll(/(?:^|[;:\n])[ \t]*(?:from\s+([A-Za-z_][\w.]*)\s+import\b|import\s+([A-Za-z_][\w., \t]*))/g)].flatMap((m) => (m[1] ?? m[2]).split(',').map((x) => x.trim().split(/[\s.]/)[0])),
+]
 // Code handed to an interpreter on its command line or on stdin.
-function codeKind(code) {
+function codeKind(code, lang = 'node') {
   const urls = code.match(/https?:\/\/[^\s'"`)]+/gi) ?? []
   const here = urls.length > 0 && urls.every((u) => LOCAL_HOST.test(u))
-  const others = [...code.matchAll(/(?:\brequire\(|\bfrom|\bimport\s*\(?)\s*['"]([^'"]+)['"]|(?:^|[;\n])\s*(?:import|from)\s+([A-Za-z_]\w*)/g)].map((m) => m[1] ?? m[2]).filter((m) => !/^(?:node:|[./])/.test(m) && !KNOWN_MODULES.has(m))
+  const others = modulesIn(code).filter((m) => m && !/^(?:node:|[./])/.test(m) && !KNOWN_MODULES.has(m))
   if (SHELL_IN_CODE.test(code)) return 'write'
   if (!here && /\bmethod\b['"`]?\s*[:=]\s*['"`]?(?:post|put|patch|delete)\b|\b(?:requests|axios|got|httpx|session|client|http|ky|superagent)\.(?:post|put|patch|delete)\b|smtplib|nodemailer|sendmail|urlopen\([^)]*data\s*=/i.test(code)) return 'write'
   if (!here && others.length && /\.\s*(?:create|send|delete|publish|post|charge|refund|upload|deploy)\w*\s*\(/i.test(code)) return 'write'
-  if (here) return others.length || RUNS.test(code) ? 'unknown' : 'local'
-  return others.length || /\b(?:fetch|https?|requests|axios|urllib|socket|net|websocket|undici|exec\w*|spawn\w*|system|popen|subprocess|child_process|import\(|require\(['"]\.)/i.test(code) ? 'unknown' : 'local'
+  if (['php', 'ruby', 'perl'].includes(lang)) return REACHES_BARE.test(code) ? 'unknown' : 'local'
+  if (here) return others.length || RUNS.test(code) || /\b(?:from|import|require\()\s*['"]?\./.test(code) ? 'unknown' : 'local'
+  return others.length || REACHES_OUT.test(code) ? 'unknown' : 'local'
 }
+
+// What an interpreter was asked to run. Its own flags end where its script
+// begins, and everything behind that belongs to the script.
+const TAKES = {
+  node: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists', '-C', '--conditions', '--title', '--input-type', '--test-name-pattern', '--test-skip-pattern', '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-timeout', '--watch-path', '--tsconfig', '-P', '--project', '-O']),
+  python: new Set(['-W', '-X', '--check-hash-based-pycs']), ruby: new Set(['-I', '-r', '-C', '-E']), perl: new Set(['-I']), php: new Set(['-d', '-c', '-z', '-S', '-t']),
+}
+const CODE_FLAG = { node: /^(?:-e|-p|-pe|-ep|--eval|--print)$/, python: /^-[bBdEiIOPqRsSuvx]*c$/, ruby: /^-[a-zA-Z]*e$/, perl: /^-[a-zA-Z]*[eE]$/, php: /^-r$/ }
+const ONLY_LOOKS = { node: /^(?:-c|--check)$/, python: /^$/, ruby: /^-c$/, perl: /^-c$/, php: /^-l$/ }
+const langOf = (prog) => (/^py/.test(prog) ? 'python' : ['ruby', 'perl', 'php'].includes(prog) ? prog : 'node')
+function runtimeArgs(lang, args) {
+  const out = { flags: [], code: [], mod: null, script: null, rest: [] }
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const code = /^--(?:eval|print)=(.*)$/s.exec(a)?.[1]
+    if (code !== undefined) out.code.push(code)
+    else if (CODE_FLAG[lang].test(a)) { if (!CODE_FLAG[lang].test(args[i + 1] ?? '')) out.code.push(args[++i] ?? '') }
+    else if (lang === 'python' && a === '-m') return { ...out, mod: args[i + 1] ?? '', rest: args.slice(i + 2) }
+    else if (a === '-' || (out.code.length && !a.startsWith('-'))) return out
+    else if (a === '--') return { ...out, script: args[i + 1] ?? null }
+    else if (a.startsWith('-')) { out.flags.push(a); if (TAKES[lang].has(a)) i++ }
+    else return { ...out, script: a, rest: args.slice(i + 1) }
+  }
+  return out
+}
+// a shell: the text it was given, or the file it was pointed at
+function shellArgs(prog, args) {
+  const power = /^(?:pwsh|powershell)$/.test(prog)
+  const takes = power ? /^-(?:ex\w*|ep|v\w*|w\w*|inp\w*|o\w*|conf\w*|ps\w*|set\w*|cust\w*)$/i : /^(?:[-+][oO]|--rcfile|--init-file)$/
+  const runs = prog === 'cmd' ? /^\/{1,2}[ck]/i : power ? /^-c(?:ommand)?$/i : /^-[a-zA-Z]*c$/
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (runs.test(a)) return { flags: args.slice(0, i), text: [prog === 'cmd' ? a.replace(runs, '') : '', ...args.slice(i + 1)].filter(Boolean) }
+    if (power && /^-f(?:ile)?$/i.test(a)) return { flags: args.slice(0, i), script: args[i + 1] ?? '' }
+    if (takes.test(a)) i++
+    else if (!/^[-+]/.test(a) && !(prog === 'cmd' && a.startsWith('/'))) return power && !/\.ps1$/i.test(a) ? { flags: args.slice(0, i), text: args.slice(i) } : { flags: args.slice(0, i), script: a }
+  }
+  return { flags: args }
+}
+// a file that is a test by its name is as local as the command that runs them all
+const TEST_FILE = /[._-](?:test|spec)\.[cm]?[jt]sx?$|(?:^|[\\/])test_\w+\.py$|_(?:test|spec)\.(?:py|rb)$/i
 
 // Split a command line into simple commands. Quoted text stays one word, and
 // what sits inside $(…), backticks or a { block } comes back separately, because
@@ -291,7 +360,7 @@ const NO_VALUE = /^(?:--|-[Avyqid]|--(?:debug|verbose|quiet|yes|force|json|prod|
 const isValue = (args, i) => i > 0 && !args[i].startsWith('-') && args[i - 1].startsWith('-') && !args[i - 1].includes('=') && !NO_VALUE.test(args[i - 1])
 // -h is also a host and --version also picks one, and what follows -- is for another program
 const ownArgs = (args) => (args.includes('--') ? args.slice(0, args.indexOf('--')) : args)
-const asksHelp = (all) => { const args = ownArgs(all); return args.includes('--help') || args.at(-1) === '-h' || ['help', '--version'].includes(args[0]) }
+const asksHelp = (all) => { const args = ownArgs(all); return args.includes('--help') || (args.at(-1) === '-h' && !isValue([...args.slice(0, -1), 'x'], args.length - 1)) || ['help', '--version'].includes(args[0]) }
 const onlyTries = (args) => ownArgs(args).some((a) => /^--dry-?run(?:=(?:client|server|true))?$/.test(a))
 
 const gitWords = (args) => { let i = 0; while (i < args.length && args[i].startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1; return args.slice(i) }
@@ -333,15 +402,20 @@ function curlShorts(args) {
   }
   return out
 }
+// what an address, a quoted command or an envelope of a letter does besides asking
+const CURL_ACTS = /^--(?:(?:expand-)?(?:data|json|form)|upload-file|post-|body-|quote|postquote|prequote|mail-)/
 function webKind(prog, args) {
   const curl = ['curl', 'wget'].includes(prog)
   const short = prog === 'curl' ? curlShorts(args) : new Map()
   const named = args.findIndex((a) => /^-(?:me|cu)[a-z]*(?::|$)/i.test(a)) // -Method, or as much of it as PowerShell needs
   const method = named >= 0 ? args[named].split(':')[1] || args[named + 1] || 'unknown'
     : curl ? flagValue(args, '--request', '--method') ?? short.get('X') ?? null : null
-  const sends = curl && !short.has('G') && !args.includes('--get') && (['d', 'F', 'T'].some((c) => short.has(c)) || args.some((a) => /^--(?:data|json|form|upload-file|post-|body-)/.test(a)))
+  const sends = curl && !short.has('G') && !args.includes('--get') && (['d', 'F', 'T', 'Q'].some((c) => short.has(c)) || args.some((a) => CURL_ACTS.test(a)))
+  // a file nobody reads here can name any address and any method
+  const told = prog === 'curl' && (short.has('K') || args.some((a) => /^--config(?:=|$)/.test(a)))
   const places = args.filter((a, i) => !a.startsWith('-') && !(i && CURL_VALUE.test(args[i - 1])))
   const here = curl ? places.length > 0 && places.every((a) => LOCAL_HOST.test(a)) : onlyLocal(args)
+  if (told) return sends || method ? 'write' : 'unknown'
   if (here || (asksHelp(args) && !args.some(isUrl))) return 'local'
   if (method && !/^(?:get|head|options)$/i.test(method)) return 'write'
   return sends || (!curl && args.some((a) => /^@[A-Za-z_]/.test(a))) ? 'write' : 'read'
@@ -360,6 +434,7 @@ function hubKind(args) { // gh, glab
     return !fields || (verb === 'graphql' && /^\s*(?:query\b|\{|fragment\b)/.test(query) && !/\bmutation\b/.test(query)) ? 'read' : 'write'
   }
   if (group === 'label' && verb === 'clone') return 'write'
+  if (/^(?:config|auth|alias)$/.test(group) || (group === 'extension' && verb !== 'exec')) return 'read' // this machine's own settings
   return ['search', 'status', 'version', 'completion', 'browse', 'co'].includes(group) || !verb || HUB_READ.test(verb) ? 'read' : 'write'
 }
 
@@ -370,13 +445,29 @@ function packageKind(prog, given) { // npm, pnpm, yarn, bun
   if (!sub) return prog === 'bun' ? 'local' : 'read'
   if (/^(?:publish|unpublish|deprecate|access|owner|team|token|dist-tag|hook|org|star|unstar)$/.test(sub)) return onlyTries(args) || asksHelp(args) || /^(?:ls|list|get)$/.test(next ?? '') ? 'read' : 'write'
   if (/^(?:ci|i|install|add|update|up|upgrade|view|info|show|search|outdated|audit|ping|whoami|fund|create)$/.test(sub)) return 'read'
+  if (given.some((a, i) => /^--(?:publish|deploy|push|upload)(?:=|$)/.test(a) && !/^(?:never|false|no|0)$/.test(a.split('=')[1] ?? given[i + 1] ?? ''))) return 'write'
   if (/^(?:run|run-script|rum|urn)$/.test(sub)) return next ? scriptKind(next) : 'local'
   if (/^(?:t|tst|pack|init|ls|list|ll|la|config|cache|root|prefix|rebuild|prune|dedupe|link|unlink|uninstall|remove|rm|version|why|explain|bin|doctor|workspaces?|store|patch)$/.test(sub)) return 'local'
   return scriptKind(sub)
 }
 
 const SQL_ACTS = /\b(?:insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|call|do|copy|set|into|vacuum|reindex|refresh|nextval|setval|pg_terminate_backend|pg_cancel_backend)\b/i
-const sqlReads = (sql) => { const all = sql.split(';').filter((s) => s.trim()); return all.length > 0 && all.every((s) => /^\s*(?:(?:select|show|explain|describe|with|values)\b|\\[dl])/i.test(s) && !SQL_ACTS.test(s)) }
+// Functions that only compute or look. Anything else a query calls may be somebody's own, and may act.
+const SQL_KNOWN = new Set(`count sum avg min max coalesce nullif greatest least lower upper initcap length char_length octet_length substring substr replace trim ltrim rtrim btrim split_part concat concat_ws left right
+  lpad rpad repeat reverse position strpos regexp_match regexp_matches regexp_replace regexp_split_to_array regexp_split_to_table format quote_ident quote_literal md5 encode decode now date time timestamp interval age
+  extract date_trunc date_part to_char to_date to_timestamp to_number make_date make_interval clock_timestamp current_timestamp datediff date_add date_sub date_format unix_timestamp from_unixtime strftime julianday
+  datetime getdate dateadd year month day hour minute second abs round floor ceil ceiling trunc mod power sqrt ln log exp sign random rand cast convert try_cast isnull ifnull iif if row_number rank dense_rank ntile lag lead
+  first_value last_value nth_value percentile_cont percentile_disc mode stddev stddev_pop stddev_samp variance var_pop corr array_agg string_agg group_concat listagg json_agg jsonb_agg json_object_agg jsonb_object_agg
+  json_build_object jsonb_build_object json_build_array jsonb_build_array row_to_json to_json to_jsonb json_extract json_extract_path_text jsonb_extract_path_text json_array_elements jsonb_array_elements
+  jsonb_array_elements_text json_array_elements_text json_array_length jsonb_array_length json_each jsonb_each jsonb_each_text jsonb_object_keys json_object_keys jsonb_typeof json_typeof jsonb_pretty array_length array_to_string
+  string_to_array unnest cardinality array_position generate_series generate_subscripts bool_and bool_or every bit_and bit_or in exists any all some not and or on using as over filter partition by from where select values when
+  then else case between like ilike is having union intersect except limit offset with join lateral group order within distinct row table array recursive materialized explain varchar char character numeric decimal nvarchar bit
+  varbit int float double precision current_database current_schema current_schemas current_setting current_user session_user version has_table_privilege has_schema_privilege has_database_privilege has_column_privilege
+  obj_description col_description to_regclass to_regtype to_regproc txid_current`.split(/\s+/))
+const PG_LOOKS = /^pg_(?:size_\w+|\w+_size|get_\w+|is_\w+|stat_get_\w+|postmaster_start_time|encoding_to_char|\w+_is_visible|backend_pid|blocking_pids|current_\w+|last_\w+|typeof)$/
+const callsOwn = (sql) => [...sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*/g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/\b(?:as|with|recursive)\s+"?\w+"?\s*\(/gi, '(').matchAll(/([A-Za-z_][\w.]*)"?\s*\(/g)]
+  .map((m) => m[1].toLowerCase().replace(/^pg_catalog\./, '')).some((f) => !SQL_KNOWN.has(f) && !PG_LOOKS.test(f))
+const sqlReads = (sql) => { const all = sql.split(';').filter((s) => s.trim()); return all.length > 0 && all.every((s) => /^\s*(?:(?:select|show|explain|describe|with|values)\b|\\[dl])/i.test(s) && !SQL_ACTS.test(s) && !callsOwn(s)) }
 function databaseKind(prog, args, { stdin, unseen, elsewhere }) {
   const host = flagValue(args, '-h', '--host', '-S') ?? args.map((a) => /^-h(.+)$/.exec(a)?.[1] ?? /\bhost(?:addr)?=(\S+)/.exec(a)?.[1]).find(Boolean) ?? null
   const places = [host, ...args.filter((a) => isUrl(a) || a.startsWith('$')), ...args.map((a) => /^(?:--[\w-]+=|-d)([a-z][\w+.-]*:\/\/.*)$/i.exec(a)?.[1])].filter((a) => a !== null && a !== undefined)
@@ -395,28 +486,38 @@ function databaseKind(prog, args, { stdin, unseen, elsewhere }) {
   return remote ? (reads ? 'read' : 'write') : reads || (!sql.length && !unread) ? 'local' : 'unknown'
 }
 
+const DOCKER_LOCAL = /^(?:ps|images?|build|buildx|builder|logs|inspect|info|version|stats|top|events|history|diff|rm|rmi|kill|stop|pause|unpause|rename|tag|cp|commit|save|load|import|export|volume|network|system|container|context|wait|port|logout)$/
+const COMPOSE_LOCAL = /^(?:down|ps|logs|config|convert|build|stop|rm|images|ls|top|version|kill|pause|unpause|port|events|pull|cp)$/
 function dockerKind(args, elsewhere) {
   let i = 0
   let there = elsewhere
   while (i < args.length && args[i].startsWith('-')) {
-    if (/^(?:-H|--host|-c|--context)(?:=|$)/.test(args[i])) there ||= !/^(?:unix:|npipe:|default$|desktop-)/.test(args[i].split('=')[1] ?? args[i + 1] ?? '')
+    const host = /^(?:-[Hc]=?|--(?:host|context)(?:=|$))(.*)$/.exec(args[i])
+    if (host) there ||= !/^(?:unix:|npipe:|default$|desktop-)/.test(host[1] || (args[i + 1] ?? ''))
     i += /^(?:-H|--host|-c|--context|--config|-l|--log-level)$/.test(args[i]) ? 2 : 1
   }
   const pos = plain(args.slice(i))
   const composed = pos[0] === 'compose' ? args.slice(i).filter((a, k, all) => !a.startsWith('-') && !isValue(all, k)) : []
   if (there) return /^(?:ps|images|logs|inspect|info|version|stats|top|events|history|search|diff)$/.test(pos[0] ?? 'info') ? 'read' : 'write'
-  if (pos[0] === 'push' || pos[1] === 'push' || composed[1] === 'push' || args.includes('--push') || args.some((a) => /(?:^|[=,])(?:type=registry|push=true)(?:,|$)/.test(a))) return 'write'
+  if (pos[0] === 'push' || pos[1] === 'push' || composed[1] === 'push' || args.includes('--push') || args.some((a) => /(?:^-o|^|[=,])(?:type=registry|push=true)(?:,|$)/.test(a))) return 'write'
   if (pos[0] === 'buildx' && pos[1] === 'imagetools' && pos[2] === 'create') return 'write'
-  return /^(?:run|exec|compose|start|stack|service)$/.test(pos[0] ?? '') ? 'unknown' : /^(?:pull|search|login)$/.test(pos[0] ?? '') ? 'read' : 'local'
+  if (pos[0] === 'compose') return !composed[1] || COMPOSE_LOCAL.test(composed[1]) ? 'local' : 'unknown'
+  if (!pos.length || /^(?:pull|search|login)$/.test(pos[0])) return 'read'
+  return DOCKER_LOCAL.test(pos[0]) && !/^(?:run|exec|start|restart|create|attach|update|bake)$/.test(/^(?:container|buildx)$/.test(pos[0]) ? pos[1] ?? '' : '') ? 'local' : 'unknown'
 }
 
 const cliKind = (prog, args) => {
-  if (asksHelp(args) || onlyTries(args)) return 'read'
+  const passesOn = /^(?:run|exec|ssh)$/.test(args[0] ?? '') && args.length > 2 // what follows is for another program
+  if ((!passesOn && asksHelp(args)) || onlyTries(args) || (args.length === 1 && /^-[vV]$/.test(args[0]))) return 'read'
+  if (prog === 'aws' && LOCAL_HOST.test(flagValue(args, '--endpoint-url') ?? '')) return 'local'
+  if (prog === 'wrangler' && args.includes('--local') && !args.includes('--remote')) return 'local'
   // the value of a flag is not the verb, and a verb taken for such a value still counts
-  if (args.some((a, i) => isValue(args, i) && ACT.test(a))) return 'write'
+  // where no plain word before it says what is asked
+  if (!(READ_FIRST.test(args[0]) && !WORKS_THERE.has(prog)) && args.some((a, i) => isValue(args, i) && ACT.test(a))) return 'write'
   const pos = args.filter((a, i) => !a.startsWith('-') && !isValue(args, i)).map((a) => (/^[\w-]+(?::[\w-]+)+$/.test(a) ? a.split(':').pop() : a))
   if (!pos.length) return prog === 'vercel' ? 'write' : 'read'
-  if (copiesDown(prog === 'aws' ? pos.slice(1) : pos) || SETS_UP[prog]?.test(plain(args)[0] ?? '') || SETS_UP[prog]?.test(pos[0])) return 'read'
+  const there = prog === 'supabase' && args.some((a) => /^--(?:linked|db-url|project-ref)/.test(a))
+  if (copiesDown(prog === 'aws' ? pos.slice(1) : pos) || (!there && [plain(args), pos].some((p) => SETS_UP[prog]?.test(p.slice(0, 2).join(' '))))) return 'read'
   if (GROUP_FIRST.has(prog)) {
     const reads = (p) => READ_NEXT.test(p) || (prog === 'aws' ? AWS_READ.test(p) : p === 'read')
     const verbs = pos.slice(1, prog === 'aws' ? 2 : 5)
@@ -426,8 +527,46 @@ const cliKind = (prog, args) => {
   return !ACT_FIRST.test(pos[0]) && READ_NEXT.test(pos[1] ?? '') ? 'read' : 'write'
 }
 
-// a method that sends, whatever object it is called on
+// A method that sends, whatever object it is called on; the ones that only work
+// on what is in memory or on this disk; and the types whose own methods do.
 const SENDING_METHOD = /^(?:send(?!keys)|upload|post|put|patch|publish|delete\w*async|executenonquery)/i
+const QUIET_METHOD = /^(?:new|to\w*|get(?!response|\w*async)\w*|is\w+|has\w*|contains\w*|(?:last)?indexof\w*|startswith|startnew|endswith|trim\w*|split|substring|replace|pad\w+|insert|remove\w*|add\w*|clear|sort|reverse|join|concat|format|equals|compare\w*|clone|copy\w*|append\w*|read\w*|write\w*|close|dispose|flush|match\w*|exists|(?:try)?parse\w*|count|where|foreach|item|peek|push|pop|enqueue|dequeue|union\w*|except\w*|intersect\w*|kill|wait\w*|stop|reset|refresh|movenext|escape|unescape\w*|from\w+|computehash|select\w*|createelement|setattribute|load\w*|save|sendkeys)$/i
+const QUIET_TYPE = /^(?:System\.)?(?:IO\.[\w.]+|Math|regex|Text\.[\w.]+|datetime(?:offset)?|timespan|convert|guid|environment|console|string|char|u?int\d*|long|double|decimal|bool(?:ean)?|array|version|bitconverter|enum|uri|random|gc|buffer|tuple|pscustomobject|psobject|Collections\.[\w.]+|Linq\.Enumerable|Diagnostics\.\w+|Security\.Cryptography\.\w+|Globalization\.\w+|Threading\.Thread|Drawing\.[\w.]+|Windows\.Forms\.\w+|Management\.Automation\.[\w.]+|Xml\.[\w.]+|Runtime\.[\w.]+|Web\.HttpUtility|Net\.WebUtility)$/i
+function methodKind(word) {
+  const own = /\[([\w.]+)[^\]]*(?:\[[^\]]*\])?\]+::(\w+)$/.exec(word)
+  const name = own?.[2] ?? /\.(\w+)$/.exec(word)?.[1]
+  if (!name) return null
+  const what = (own ? '[' + own[1] + ']::' : '$….') + name + '(…)'
+  if (!own && SENDING_METHOD.test(name)) return { kind: 'write', what }
+  return /^new$/i.test(name) || (own ? QUIET_TYPE.test(own[1]) && !/^start$/i.test(name) : QUIET_METHOD.test(name)) ? null : { kind: 'unknown', what }
+}
+// a type of PowerShell's that opens a connection, where it is named as one
+const OPENS_CONNECTION = /(?:New-Object\s+(?:-\w+\s+)?["']?|\[)(?:System\.)?(?:Net\.(?!WebUtility|Dns\b|IP|ServicePoint|SecurityProtocol|NetworkInformation)[\w.]+|[\w.]*(?:WebClient|HttpClient|TcpClient|UdpClient|SmtpClient|WebSocket)\b)/i
+
+// What each of these only does here, or only fetches. The verbs of all of them
+// share one list, because none of these words sends anything with any of them.
+const TOOLS = new Set(['cargo', 'go', 'dotnet', 'poetry', 'uv', 'pip', 'pip3', 'pipx', 'gem', 'bundle', 'composer', 'twine', 'hatch', 'flit', 'rustup', 'brew', 'apt', 'apt-get', 'winget', 'choco', 'scoop', 'corepack', 'nvm'])
+const TOOL_LOCAL = /^(?:b|build|c|check|t|test|bench|clippy|fmt|format|lint|validate|docs?|clean|cleanup|autoremove|tree|metadata|new|init|version|list|ls|show|info|env|config|cache|lock|remove|rm|uninstall|freeze|hash|inspect|debug|vet|mod|work|fix|sln|solution|pack|package|nextest|expand|llvm-cov|deny|vendor|locate-project|verify-project|generate-lockfile|pkgid|help|self|about|venv|python|pip|tool|use|alias|current|default|which|target|component|toolchain|override|licenses|why|why-not|depends|dump-autoload|dumpautoload|archive|contents|specification|dependency|platform|doctor|deps|leaves|services|pin|unpin|link|unlink|ensurepath|user-secrets|dev-certs|workload|outdated|audit|enable|disable|prepare|msbuild)$/
+const TOOL_READ = /^(?:install|i|add|update|upgrade|reinstall|fetch|get|search|download|sync|restore|tap|untap|require|inject|source|create-project|wheel|index)$/
+const DOTNET_SENDS = /PublishProfile|PublishContainer|ContainerRegistry|WebPublishMethod|DeployOnBuild=true|^[-/]{1,2}t(?:arget)?:.*(?:publish|deploy|push)/i
+function toolVerb(prog, args) {
+  const pos = plain(args)
+  const [verb, next] = pos
+  if (!verb) return 'local'
+  if (prog === 'dotnet') {
+    if (args.some((a) => DOTNET_SENDS.test(a))) return 'write'
+    if (verb === 'publish') return 'local' // into a folder
+    if (verb === 'nuget') return /^(?:push|delete)$/.test(next ?? '') ? 'write' : /^(?:locals|list|add|remove|update|enable|disable|config|why|verify|search)$/.test(next ?? '') ? 'local' : 'unknown'
+    if (verb === 'ef') return /^(?:migrations|dbcontext)$/.test(next ?? '') ? 'local' : 'unknown'
+  }
+  const known = TOOL_LOCAL.test(verb) || TOOL_READ.test(verb)
+  if (pos.slice(0, known ? 1 : 2).some((p) => /^(?:publish|push|upload|yank|owner|deploy|release)$/.test(p)) || (known && /^(?:publish|push|upload|yank)$/.test(next ?? '') && !TOOL_READ.test(verb))) return onlyTries(args) ? 'read' : 'write'
+  return !known || next === 'run' ? 'unknown' : TOOL_READ.test(verb) ? 'read' : 'local'
+}
+// "poetry run pytest" is pytest: how many words come before the other program, and the flags that take a value
+const STARTS_ANOTHER = { poetry: 0, uv: 0, bundle: 0, pipx: 0, hatch: 0, composer: 0, nvm: 1, rustup: 1 }
+const RUN_TAKES = /^(?:--with(?:-\w+)?|--python|-p|--project|--directory|--extra|--group|--only-group|--env-file|--package|--index(?:-url)?|--default-index|--spec|--pip-args|-C)$/
+const RUN_PLAIN = /^(?:--no-[\w-]+|--frozen|--locked|--isolated|--active|--offline|--dev|--all-extras|--quiet|-q|--verbose|-v|--)$/
 
 // One simple command → [{ kind, what }], more than one when it starts others.
 function one(raw, ctx) {
@@ -436,8 +575,8 @@ function one(raw, ctx) {
   const bare = (w) => nameOf(w).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '')
   let isValue = raw.isValue
   let wrapped = false
-  const method = (raw.calls ?? []).map((w) => /\$[\w:]+(?:\.\w+)*\.(\w+)$/.exec(w)?.[1]).find((m) => SENDING_METHOD.test(m ?? ''))
-  if (method) return [{ kind: 'write', what: `$….${method}(…)` }]
+  const methods = (raw.calls ?? []).map(methodKind).filter(Boolean)
+  if (methods.length) return [...methods, ...one(Object.assign([...raw], { from: raw.from, isValue: raw.isValue }), ctx)]
   const stdin = []
   let input = null
   let words = []
@@ -477,7 +616,7 @@ function one(raw, ctx) {
   const prog = ALIAS[named] ?? named
   const is = (kind) => [{ kind, what: tell([prog, ...args]) }]
   const nested = (text, as = shell) => judgeAll(String(text), { ...ctx, shell: as, depth: ctx.depth + 1 })
-  const codeRuns = (code) => worst([{ kind: codeKind(code) }, ...startedIn(code).flatMap((c) => nested(c, 'bash')).filter((r) => r.kind === 'write')]).kind
+  const codeRuns = (code) => worst([{ kind: codeKind(code, langOf(prog)) }, ...startedIn(code).flatMap((c) => nested(c, 'bash')).filter((r) => r.kind === 'write')]).kind
   // the commands this one is asked to start, as words of its own or as one text
   const starts = (list) => {
     const at = list.findIndex((a) => !a.startsWith('@') && OUTWARD.has(bare(a))) // @scope/gh is a package
@@ -488,7 +627,7 @@ function one(raw, ctx) {
   const spoken = /^(?:echo|printf|write-output)$/.test(bare(feeder)) ? fed.filter((a) => !/^-[neE]+$/.test(a)).join(' ') : null
   const piped = /^(?:cat|type|get-content|gc)$/.test(bare(feeder)) ? plain(fed)[0] : input
 
-  if (isValue || (powershell && /^\.[A-Za-z]\w*$/.test(program)) || (/^[\d.]+$/.test(program) && (powershell || !args.length))) return []
+  if (isValue || (powershell && /^\.[A-Za-z]\w*$/.test(program)) || (powershell ? /^(?:-|\[|[\d.]+,?$)/.test(program) : /^[\d.]+$/.test(program) && !args.length)) return [] // a value, a type or an operator
   // a program whose name is in a variable: what the line put there, or what the name says
   const variable = /^\$(?:env:)?\{?(\w+)\}?$/i.exec(program)?.[1]
   if (variable && ctx.vars.has(variable)) return nested(`${ctx.vars.get(variable)} ${given(args)}`)
@@ -500,13 +639,14 @@ function one(raw, ctx) {
   if (SHELLS.has(prog)) {
     const windows = /^(?:pwsh|powershell|cmd)$/.test(prog)
     const as = windows ? 'powershell' : 'bash'
-    if (windows && args.some((a) => /^-(?:e|ec|enc\w*)$/i.test(a))) return is('write') // encoded, so nobody can read it
-    const at = args.findIndex((a) => (prog === 'cmd' ? /^\/[ck]$/i : /^-(?:[a-z]*c|command)$/i).test(a))
-    if (at >= 0 && args[at + 1] !== undefined) return nested(windows ? args.slice(at + 1).join(' ').replace(/^\s*"([^"]*)"/, prog === 'cmd' ? '$1' : '$&') : args[at + 1], as)
+    const { flags, text, script } = shellArgs(prog, args)
+    if (windows && flags.some((a) => /^-(?:e|ec|enc\w*)$/i.test(a))) return is('write') // encoded, so nobody can read it
+    if (text?.length) return nested(windows ? text.join(' ').replace(/^\s*"([^"]*)"/, prog === 'cmd' ? '$1' : '$&') : text[0], as)
+    if (script) return is(flags.includes('-n') ? 'local' : fileKind(script))
     if (stdin.length) return stdin.flatMap((s) => nested(s, as))
-    const file = plain(args)[0] ?? piped
-    if (!file && spoken) return [...is('unknown'), ...nested(spoken, as)]
-    return is(args.includes('-n') || asksHelp(args) ? 'local' : file ? fileKind(file) : 'unknown')
+    if (piped) return is(fileKind(piped))
+    if (spoken) return [...is('unknown'), ...nested(spoken, as)]
+    return is(flags.some((a) => /^--(?:version|help)$/.test(a)) ? 'local' : 'unknown')
   }
   if (prog === 'eval' || prog === 'iex' || prog === 'invoke-expression') return [...(!args.length || args.some((a) => a.includes('$')) ? is('unknown') : []), ...nested(args.join(' '))]
   if (prog === 'source' || prog === '.') return is(/activate|env|rc$|profile/.test(args[0] ?? '') ? 'local' : fileKind(args[0] ?? ''))
@@ -515,17 +655,27 @@ function one(raw, ctx) {
     return each.length ? each.flatMap((c) => one(c, ctx)) : is('local')
   }
   if (RUNTIMES.has(prog)) {
-    const code = flagValue(args, '-e', '-p', '-pe', '-c', '--eval', '--print', '-r')
-    if (args.some((a) => /^--test(?:$|[-=])/.test(a)) || args[0] === 'test' || args.some((a) => ['-v', '-V', '--version', '--check', '--help'].includes(a))) return is('local')
-    if (code !== null && prog !== 'deno') return is(codeRuns(code))
+    const [sub, next] = plain(args)
+    if (prog === 'deno') {
+      if (!sub || /^(?:test|lint|fmt|check|cache|info|doc|types|compile|bench|coverage|init|add|remove|install|uninstall|outdated)$/.test(sub)) return is('local')
+      if (sub === 'task') return is(next ? scriptKind(next) : 'local')
+      if (sub === 'eval') return is(codeRuns(next ?? ''))
+      return is(/^(?:publish|deploy)$/.test(sub) ? 'write' : fileKind((sub === 'run' ? next : sub) ?? ''))
+    }
+    const lang = langOf(prog)
+    const { flags, code, mod, script, rest } = runtimeArgs(lang, args)
+    if (code.length) return is(codeRuns(code.join('\n')))
+    if (mod === 'twine' || mod === 'pip') return one([mod, ...rest], ctx)
+    if (mod !== null) return is(/^(?:pytest|unittest|venv|compileall|py_compile|json\.tool|black|ruff|mypy|build|doctest|timeit)$/.test(mod) ? 'local' : 'unknown')
+    if (lang === 'node' && flags.includes('--test')) return is('local')
+    if (script && flags.some((a) => ONLY_LOOKS[lang].test(a))) return is('local')
+    if (prog === 'bun') return sub === 'x' ? one(args.slice(args.indexOf('x') + 1), ctx) : is(packageKind(prog, args))
+    const installed = /(?:^|[\\/])node_modules[\\/]/.test(script ?? '') && LOCAL.has(nameOf(script).replace(/\.[cm]?js$/, ''))
+    if (script) return is(installed || TEST_FILE.test(script) ? 'local' : fileKind(script))
     if (stdin.length) return is(worst(stdin.map((s) => ({ kind: codeRuns(s) }))).kind)
-    if (spoken && !plain(args).length) return is(codeRuns(spoken))
-    const mod = flagValue(args, '-m')
-    if (mod === 'twine') return one(['twine', ...args.slice(args.indexOf(mod) + 1)], ctx)
-    if (mod) return is(/^(?:pytest|unittest|venv|compileall|json\.tool|black|ruff|mypy|build|doctest|timeit)$/.test(mod) ? 'local' : mod === 'pip' ? 'read' : 'unknown')
-    if (prog === 'bun') return is(packageKind(prog, args))
-    const file = plain(args).find((a) => a !== 'run') ?? piped
-    return is(file ? fileKind(file) : 'unknown')
+    if (spoken) return is(codeRuns(spoken))
+    if (piped) return is(fileKind(piped))
+    return is(flags.some((a) => /^(?:-v|-V+|--version|-h|--help)$/.test(a)) ? 'local' : 'unknown')
   }
   if (prog === 'git') return [...is(gitKind(args)), ...gitStarts(args).flatMap((c) => nested(c, 'bash'))]
   if (prog === 'gh' || prog === 'glab') return is(hubKind(args))
@@ -544,17 +694,27 @@ function one(raw, ctx) {
     return kind === 'unknown' ? [...is(kind), ...starts(args)] : is(kind)
   }
   if (prog === 'scp' || prog === 'rsync') return is(args.some((a) => /^(?:[^/\\:]{2,}:|rsync:)/.test(a) && !a.startsWith('-')) ? 'write' : 'local')
-  if (MAILERS.has(prog)) return is(args.includes('-V') || (/^n(?:c|cat|etcat)$/.test(prog) && args.some((a) => /^-[a-y]*z/.test(a))) ? 'local' : 'write')
+  // nc that only knocks, or only listens
+  if (MAILERS.has(prog)) return is(args.includes('-V') || (/^n(?:c|cat|etcat)$/.test(prog) && args.some((a) => /^-[a-zA-Z]*[zl]/.test(a))) ? 'local' : 'write')
   if (prog === 'declick') { const pos = plain(args); return is(pos[0] === 'run' ? (READ_NEXT.test(pos[2] ?? '') || readsByName(pos[2] ?? '', args) ? 'read' : 'write') : /^(?:list|describe|web|help)$/.test(pos[0] ?? 'help') || pos[1] === 'tree' ? 'read' : 'write') }
-  if (['make', 'just', 'task', 'rake', 'gradle', 'gradlew', 'mvn', 'mvnw', 'ant'].includes(prog)) return is(worst([...plain(args).filter((a) => !a.includes('=')), ...(plain(args).length ? [] : ['all'])].map((a) => ({ kind: scriptKind(/^gradlew?$/.test(prog) ? a.split(':').pop() : a) }))).kind)
-  if (prog === 'dotnet' && plain(args)[0] === 'publish') return is(args.some((a) => /PublishProfile|PublishContainer|ContainerRegistry|WebPublishMethod/i.test(a)) ? 'write' : 'local')
-  if (['cargo', 'go', 'dotnet', 'poetry', 'uv', 'pip', 'pip3', 'pipx', 'gem', 'bundle', 'composer', 'twine', 'hatch', 'flit', 'rustup', 'brew', 'apt', 'apt-get', 'winget', 'choco', 'scoop', 'corepack', 'nvm'].includes(prog)) {
-    const pos = plain(args)
-    if (pos.slice(0, 2).some((p) => /^(?:publish|push|upload|yank|owner)$/.test(p)) && !onlyTries(args)) return is('write')
-    return is(/^(?:run|x|exec)$/.test(pos[0] ?? '') ? 'unknown' : /^(?:install|add|update|upgrade|fetch|get|search|download|sync|restore|tap)$/.test(pos[0] ?? '') ? 'read' : 'local')
+  if (['make', 'just', 'task', 'rake', 'gradle', 'gradlew', 'mvn', 'mvnw', 'ant'].includes(prog)) return is(args.some((a) => /^(?:-[PD])?(?:push|publish|deploy|upload|release)=(?!0|false|no|off)/i.test(a)) ? 'write' : worst([...plain(args).filter((a) => !a.includes('=')), ...(plain(args).length ? [] : ['all'])].map((a) => ({ kind: scriptKind(/^gradlew?$/.test(prog) ? a.split(':').pop() : a) }))).kind)
+  if (TOOLS.has(prog)) {
+    const [verb] = plain(args)
+    const at = args.indexOf(verb) + 1
+    if (STARTS_ANOTHER[prog] !== undefined && /^(?:run|exec)$/.test(verb ?? '')) {
+      let i = at
+      let odd = false
+      while (i < args.length && args[i].startsWith('-') && !/^(?:-m|--module)$/.test(args[i])) { if (RUN_TAKES.test(args[i])) i++; else odd ||= !RUN_PLAIN.test(args[i]); i++ }
+      const other = args[i] && args[i].startsWith('-') ? ['python', '-m', ...args.slice(i + 1)] : args.slice(i + STARTS_ANOTHER[prog])
+      return [...(odd || !other.length ? is('unknown') : []), ...(other.length ? one(other, ctx) : [])]
+    }
+    const kind = toolVerb(prog, args)
+    return kind === 'unknown' ? [...is(kind), ...starts(args)] : is(kind)
   }
   if (REMOTE_CLI.has(prog)) return is(cliKind(prog, args))
-  if (LOCAL.has(prog) || /^get-[a-z]+$/.test(prog)) return is('local')
+  if (prog === 'trap') return args[0] && !args[0].startsWith('-') ? nested(args[0]) : []
+  if (LOCAL.has(prog) && !isOwn(program)) return is(REACHES[prog]?.(args, db.stdin) ? 'unknown' : 'local')
+  if (/^get-[a-z]+$/.test(prog)) return is('local')
   if (prog === 'start-process' || prog === 'start') return [...is('unknown'), ...starts(args.flatMap((a) => a.split(/[,\s]+/)).filter((a) => a && !/^-(?:file|arg|wait|nonew|pass|work|window|verb)/i.test(a)))]
   // a file of the project's own, a program nobody listed, or one whose name is in a variable
   const sends = plain(args).slice(0, 3).some((a) => /^(?:deploy|publish|release|migrate|rollback|promote|provision|send|upload)$/i.test(a) || (program.startsWith('$') && ACT.test(a)))
@@ -574,7 +734,8 @@ function judgeAll(src, { shell, depth = 0, elsewhere = false, own = [], vars = n
     else if (/^\$\w+$/.test(c[0]) && c[1] === '=') set.set(c[0].slice(1), c.slice(2).join(' '))
   }
   const ctx = { bodies, shell, depth, own: [...own, ...defined], vars: set, elsewhere: elsewhere || ELSEWHERE.test(src) }
-  return [...cmds.flatMap((c) => one(c, ctx)), ...inner.flatMap((t) => judgeAll(t, { ...ctx, depth: depth + 1 }))]
+  const opens = powershell && OPENS_CONNECTION.test(src) ? [{ kind: 'unknown', what: 'a connection PowerShell opens itself' }] : []
+  return [...opens, ...cmds.flatMap((c) => one(c, ctx)), ...inner.flatMap((t) => judgeAll(t, { ...ctx, depth: depth + 1 }))]
 }
 // Lines only PowerShell has: a variable that is set with its $, or a Verb-Noun to start with.
 const LOOKS_POWERSHELL = /(?:^|[;\n{(|])\s*(?:\$[\w:.]+\s*[-+*/]?=(?!=)|(?:Get|Set|New|Remove|Select|Where|ForEach|Write|Test|Invoke|Start|Stop|Out|Join|Split|Copy|Move|ConvertTo|ConvertFrom|Measure|Sort|Format|Add|Import|Export)-[A-Z]\w+)/
@@ -841,11 +1002,16 @@ const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); 
 // and so may the pid of a run whose end was seen. One that would not die has no outcome.
 const endSeen = (r) => r.status === 'exited' || (r.status === 'failed' && Boolean(r.ended_at)) || (r.status === 'killed' && Boolean(r.outcome))
 export const agentAlive = (r) => !endSeen(r) && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000) && pidAlive(r.agent_pid)
+// Which rules a written verdict was made with. Raise it when a command can be
+// judged differently, and what an older Leg wrote down is worked out again.
+export const RULES = 1
 const seen = new Map() // a run that ended does not change, and the board asks often
 function outsideNow(card, run) {
-  if (run.outside) return run.outside
+  if (run.outside?.rules === RULES) return run.outside
   const key = `${card.card_id}/${run.run}/${run.updated_at ?? ''}`
   if (!seen.has(key)) { if (seen.size > 2000) seen.clear(); seen.set(key, outsideOf(card, run)) }
+  // the record can be gone by now, and then what was read in time stands
+  if (run.outside && run.outside.looked !== null && seen.get(key).looked === null) return run.outside
   return seen.get(key)
 }
 
@@ -925,6 +1091,7 @@ export function recordFound(id, answer, actor) {
 export function foundLines(id, { runs = readRuns(id) } = {}) {
   const from = Object.values(readCard(id)?.terminals ?? {}).flatMap((t) => [
     ...(t.done ?? []).map((what) => `- A terminal that worked on this ran "${what}", and it finished. Do not run it again.`),
+    ...(t.ran?.length ? [`- ${ranLine(t.ran.map((w) => `"${w}"`).join(', '))}`] : []),
     ...(t.answers ?? []).map(answerLine),
     ...(t.found ? [answerLine({ what: (t.ask ?? []).map((c) => c.what).slice(0, 5).join('", "') || 'what its terminal did', ...t.found })] : []),
   ])
@@ -987,20 +1154,23 @@ function neverAsked(s) {
 }
 
 // What one terminal did outside: `ask` is what nobody saw the end of, `done`
-// came back, `unsure` is what Leg cannot judge and has no clean result. Earlier
+// came back, `unsure` is what Leg cannot judge and has no clean result, and
+// `ran` is what it cannot judge and ended well. Earlier
 // agents of the same terminal stay in `done` and `answers`, and in `unread` when
 // Leg could not read what they did, until a person has answered.
 export function terminalOutside(s) {
   const calls = terminalCalls(s) ?? (neverAsked(s) ? [] : null)
   const writes = (calls ?? []).filter((c) => c.kind === 'write')
   // the same command, run again to the end, is how an agent recovers from an error
-  const open = worstFirst((calls ?? []).filter((c, i) => (['write', 'unknown'].includes(c.kind) && c.state === 'unfinished')
-    || (c.kind === 'write' && c.state === 'failed' && !calls.slice(i + 1).some((d) => d.kind === 'write' && d.key === c.key && d.state === 'finished'))))
+  const endedWell = (c) => calls.slice(calls.indexOf(c) + 1).some((d) => d.key === c.key && d.state === 'finished')
+  const unknown = (calls ?? []).filter((c) => c.kind === 'unknown')
+  const open = worstFirst((calls ?? []).filter((c) => (['write', 'unknown'].includes(c.kind) && c.state === 'unfinished') || (c.kind === 'write' && c.state === 'failed' && !endedWell(c))))
   const list = (cs) => [...new Set(cs.map((c) => c.what))]
   const before = s.outside && !s.outside.found ? s.outside : null
   return {
     agent: s.agent, at: new Date().toISOString(), looked: calls && !calls.partial ? calls.length : null, found: null, answers: s.outside?.answers ?? [],
-    ask: open.slice(0, 20).map(shown), unsure: [...new Set([...(before?.unsure ?? []), ...list((calls ?? []).filter((c) => c.kind === 'unknown' && c.state !== 'finished'))])].slice(-10),
+    ask: open.slice(0, 20).map(shown), unsure: [...new Set([...(before?.unsure ?? []), ...list(unknown.filter((c) => c.state !== 'finished' && !endedWell(c)))])].slice(-10),
+    ran: [...new Set([...(s.outside?.ran ?? []), ...list(unknown.filter((c) => c.state === 'finished'))])].slice(-10),
     unread: [...new Set([...(before?.unread ?? []), ...(before && before.looked === null ? [before.agent] : [])])],
     done: [...new Set([...(s.outside?.done ?? []), ...list(writes.filter((c) => c.state === 'finished'))])].slice(-30),
   }
@@ -1027,6 +1197,7 @@ export function recordTerminalFound(id, answer, actor) {
   return Boolean(mine)
 }
 
+const ranLine = (list) => `These finished, and Leg cannot tell whether they changed something outside this machine: ${list}. If one could have, look there before you run it again.`
 // What the next agent in the terminal is told. Empty when there is nothing to say.
 export function terminalNotes(o) {
   if (!o) return ''
@@ -1037,6 +1208,7 @@ export function terminalNotes(o) {
     ...o.answers.map(answerLine),
     unreadable(o) && !o.found ? `- Leg could not read what ${unreadable(o)} did outside this machine. Before you run anything that changes something there (a pull request, a release, a message, a payment), look whether it is already there and ask the person.` : null,
     unsure.length ? `- Leg cannot tell what these did, and they have no clean result: ${quoted(unsure)}. Check before you run one again.` : null,
+    o.ran?.length ? `- ${ranLine(quoted(o.ran))}` : null,
   ].filter(Boolean)
   return lines.length ? `## Outside this machine\n\n${lines.join('\n')}` : ''
 }
@@ -1051,8 +1223,10 @@ function openTerminals(card) {
 function terminalFacts(id) {
   const s = readSession(id)
   if (!s) return { agent: null, looked: null, ask: [], done: [], answers: [], unread: [] }
-  const { agent, looked, ask, done, answers, unread } = terminalOutside(s)
-  return { agent, looked, ask, done, answers, unread }
+  const { agent, looked, ask, unsure, ran, done, answers, unread } = terminalOutside(s)
+  // nobody watches a card, so what went wrong and cannot be judged is asked here too
+  const wrong = unsure.filter((w) => !ask.some((c) => c.what === w)).map((what) => ({ kind: 'unknown', what, state: 'failed', at: null }))
+  return { agent, looked, ask: [...ask, ...wrong].slice(0, 20), ran, done, answers, unread }
 }
 function terminalQuestion(id) {
   const o = terminalFacts(id)

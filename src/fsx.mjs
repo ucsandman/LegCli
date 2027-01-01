@@ -33,7 +33,7 @@ export function realPath(p) {
   return rest.length ? join(out, ...rest) : out
 }
 
-const sleepSync = (ms) => { const t = Date.now() + ms; while (Date.now() < t) { /* spin */ } }
+export const sleepSync = (ms) => { const t = Date.now() + ms; while (Date.now() < t) { /* spin */ } }
 
 // Cross-process advisory lock around a read-modify-write of a shared JSON file.
 // `openSync(..., 'wx')` is atomic-create, so only one process (a hook, a tap, a

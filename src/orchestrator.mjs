@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { withFileLock } from './fsx.mjs'
+import { sleepSync, withFileLock } from './fsx.mjs'
 import { IllegalTransition, transition } from './chain.mjs'
 import { stationIndex } from './pipeline.mjs'
 import { ensure as ensureWorktree } from './worktree.mjs'
@@ -21,7 +21,7 @@ import {
   RUNNER, BATON_ACTOR, readCard, ledgerAppend, ledgerUpdate, cardDir, sleep,
 } from './store.mjs'
 import { scrub, updateRun } from './runner.mjs'
-import { agentAlive, foundLines, lookFirst, lookHow, lookWhy, outsideOf } from './outside.mjs'
+import { agentAlive, foundLines, lookFirst, lookHow, lookWhy, outsideOf, RULES } from './outside.mjs'
 import { prepareHarnessForHandoff, harnessLine } from './harness/index.mjs'
 import * as agentStation from './stations/agent.mjs'
 import * as testStation from './stations/test.mjs'
@@ -120,13 +120,28 @@ export function orphanedRun(id) {
 const held = new Map() // card id -> the token this process wrote
 function driverLockPath(id) { return join(cardDir(id), 'driver.lock') }
 
+// null is "nobody". A file that is there and cannot be read is somebody's: taken
+// for nobody's, it would put two agents on one card. One that holds half a claim
+// is what a process that died while writing leaves, and that one is nobody's.
 function readDriver(id) {
-  try { return JSON.parse(readFileSync(driverLockPath(id), 'utf8')) } catch { return null }
+  for (let i = 0; ; i++) {
+    try { return JSON.parse(readFileSync(driverLockPath(id), 'utf8')) } catch (err) {
+      if (err.code === 'ENOENT') return null
+      if (i >= 10) return err instanceof SyntaxError ? null : { unread: err.code ?? 'error' }
+      sleepSync(20)
+    }
+  }
 }
+
+// Why this process did not go on with a card, for whoever asked it to.
+const leftAlone = new Map()
+export const whyLeft = (id) => leftAlone.get(id) ?? null
+function leave(id, why) { leftAlone.set(id, why); log(`card ${id}${why}`) }
 
 // The pid of another live process driving this card, else null.
 export function driverAlive(id) {
   const d = readDriver(id)
+  if (d?.unread) return 'unknown'
   return d?.pid && d.pid !== process.pid && pidAlive(d.pid) ? d.pid : null
 }
 
@@ -134,6 +149,7 @@ function claimDriver(id) {
   const f = driverLockPath(id)
   return withFileLock(`${f}.guard`, () => {
     const d = readDriver(id)
+    if (d?.unread) return { ok: false, pid: `unknown (${d.unread})` }
     if (d?.pid === process.pid && held.has(id)) return { ok: true }
     if (d?.pid && d.pid !== process.pid && pidAlive(d.pid)) return { ok: false, pid: d.pid }
     const token = randomUUID()
@@ -164,7 +180,7 @@ function settleRun(id, run, card) {
   if (!run.run) return
   // read now, while the agent's own record of its calls is certain to be there,
   // unless the agent outlived its supervisor and may still add to it
-  patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: agentAlive(run) ? undefined : outsideOf(card, run), verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
+  patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: agentAlive(run) ? undefined : { ...outsideOf(card, run), rules: RULES }, verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
 }
 
 function pidAlive(pid) {
@@ -303,9 +319,10 @@ function handoffOn(card, station, run, worktree, extra = []) {
 export async function runCard(id, { actor = BATON_ACTOR } = {}) {
   let card = readCard(id)
   if (!card) throw new Error(`card not found: ${id}`)
+  leftAlone.delete(id)
   const claim = claimDriver(id)
   if (!claim.ok) {
-    log(`card ${id} is driven by pid ${claim.pid}; not attaching`)
+    leave(id, ` is driven by pid ${claim.pid}; not attaching`)
     return card
   }
   try {
@@ -431,5 +448,5 @@ export function killActiveRun(id) {
 // Helpers handed to the station-kind modules (see src/stations/*.mjs).
 const OPS = {
   readCard, ledgerAppend, step, apply, transition, handoffOn, runLeg, waitForRun,
-  unsettledRun, unappliedRun, settleRun, ledgerUpdate, patchRun, pidAlive, log, resolveTestCommand, runTestCommand, stillDriving,
+  unsettledRun, unappliedRun, settleRun, ledgerUpdate, patchRun, pidAlive, log, leave, resolveTestCommand, runTestCommand, stillDriving,
 }

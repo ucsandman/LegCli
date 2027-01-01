@@ -599,9 +599,9 @@ async function main() {
       return
     }
     if (cmd === 'run') {
-      const { runCard } = await import('../src/orchestrator.mjs')
+      const { runCard, whyLeft } = await import('../src/orchestrator.mjs')
       const final = await runCard(id)
-      out(`${final.card_id} ${final.status} at ${final.station}`)
+      out(`${final.card_id} ${final.status} at ${final.station}${whyLeft(id) ? ` (left alone: card${whyLeft(id)})` : ''}`)
       process.exit(final.status === 'done' ? 0 : 1)
     }
     if (cmd === 'rm') {

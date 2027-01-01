@@ -4,7 +4,7 @@
 // more than they should. Fake agents and throwaway homes only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +17,7 @@ process.env.LEG_QUIET = '1'
 process.env.LEG_POLL_MS = '100'
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'claude-home-'))
 
-const { agentAlive, callsIn, commandKind, judgeCommand, judgeTool, keepTerminals, lookFirst, outsideOf, recordFound, terminalNotes, terminalOutside, toolKind } = await import('../src/outside.mjs')
+const { agentAlive, callsIn, commandKind, foundLines, judgeCommand, judgeTool, keepTerminals, lookFirst, outsideOf, recordFound, terminalNotes, terminalOutside, toolKind } = await import('../src/outside.mjs')
 const { createCard } = await import('../src/cards.mjs')
 const { humanAction, runCard } = await import('../src/orchestrator.mjs')
 const { ledgerUpdate, readCard, readRuns } = await import('../src/store.mjs')
@@ -42,6 +42,73 @@ async function held(mode = 'limit') {
 const rowOf = async (id) => (await legEvents({ sessions: [], cards: [readCard(id)], landings: [], now: Date.now() }))[0]
 
 // ---- what a command does ------------------------------------------------------
+// Harmless has to be known. What nobody listed waits: unknown or write, and
+// which of the two does not matter here. The lists name every miss at once.
+const kinds = (list, shell) => list.map((c) => [judgeCommand(c, shell ?? null).kind, c])
+const waits = (list, shell) => assert.deepEqual(kinds(list, shell).filter(([k]) => !['unknown', 'write'].includes(k)), [])
+const flows = (list, shell) => assert.deepEqual(kinds(list, shell).filter(([k]) => ['unknown', 'write'].includes(k)), [])
+
+test('the flags behind a script are the script\'s, not the interpreter\'s', () => {
+  waits(['python deploy.py -e prod', 'python upload.py -c config.yml', 'node scripts/publish.js -p', 'node release.js -r minor', 'ruby deploy.rb -e production', 'python scripts/release.py -v', 'python manage.py send_emails -v 2',
+    'node node_modules/some-tool/cli.js', 'node tools/tsc', 'node publish.js --check', 'python deploy.py -V', 'python release.py --version 1.2.3', 'node sync.js --help', 'python -v sync.py', 'python -W ignore sync.py -c "print(1)"', 'node --import ./a.mjs sync.js --test', 'node -r ./setup.js sync.js -e 1',
+    'python sync.py -m pytest', 'bash sync.sh -n', 'bash sync.sh -c test', 'bash -x sync.sh --help', 'powershell -NoProfile -ExecutionPolicy Bypass -File sync.ps1 -c ls', 'php sync.php -l', 'node test', 'python test'])
+  flows(['node node_modules/typescript/bin/tsc --noEmit', 'node test/a.test.mjs', 'python tests/test_a.py', 'node --check a.js', 'node -c a.js', 'python -V', 'python3 --version', 'node -v', 'php -l a.php', 'ruby -c a.rb', 'bash -n a.sh', 'bash --version', 'node --test test/a.test.mjs', 'node -r ./setup.js --test test/a.test.mjs', 'node --import ./x.mjs --test',
+    'python -m pytest -v', 'python -X utf8 -m unittest', 'python -W ignore -c "print(1)"', 'deno test', 'deno fmt', 'bun test', 'node --input-type=module -e "console.log(1)"', 'node -pe "1+1"', 'perl -pe "s/a/b/" x.txt', 'perl -ne "print if /x/" a.txt', 'ruby -e "puts 1"'])
+  assert.equal(commandKind('powershell -ExecutionPolicy Bypass -File deploy.ps1'), 'write')
+})
+
+test('a build tool\'s verb is harmless only when it is known to be', () => {
+  waits(['cargo shuttle deploy', 'cargo release --execute', 'cargo deploy', 'cargo lambda invoke', 'composer deploy', 'composer notify-team', 'poetry release', 'dotnet nuget delete P 1.0.0 --source https://api.nuget.org/v3/index.json', 'dotnet ef database update --connection "Host=prod.example.com"',
+    'dotnet build /p:DeployOnBuild=true /p:PublishProfile=prod', 'dotnet msbuild /t:Publish /p:PublishProfile=prod', 'dotnet publish /p:DeployOnBuild=true', 'dotnet build -t:Deploy', 'go generate ./...', 'go run ./cmd/sync', 'uv run sync.py', 'uv run --with pytest sync.py', 'poetry run sync',
+    'brew bump-formula-pr --url=x foo', 'pipx run sync-tool', 'bundle exec rake sync', 'bundle exec cap production deploy', 'npm run build -- --publish always', 'make build PUSH=1', 'make image PUBLISH=true', './gradlew build -Ppublish=true'])
+  flows(['cargo build --release', 'cargo clippy', 'cargo test -q', 'go vet ./...', 'go mod tidy', 'go build ./...', 'dotnet test', 'dotnet build', 'dotnet publish -c Release', 'dotnet nuget locals all --clear', 'pip list', 'pip install x', 'uv sync', 'uv pip install x', 'uv run pytest -q', 'uv run --with x python -m pytest', 'poetry install', 'poetry run pytest',
+    'bundle install', 'brew list', 'gem list', 'rustup show', 'composer validate', 'composer install', 'npm run build -- --watch', 'make build PUSH=0', 'nvm use 22', 'twine check dist/x'])
+})
+
+test('docker: a host is read however it is attached, and a command nobody listed waits', () => {
+  waits(['docker -Hssh://deploy@prod.example.com rm -f web', 'docker -Htcp://10.0.0.5:2375 stop db', 'docker -cprod rm -f web', 'docker buildx build -otype=registry -t a/b .', 'docker trust sign a/b:1', 'docker scout something', 'docker compose up', 'docker restart web', 'docker create x'])
+  flows(['docker build -t app .', 'docker images', 'docker ps -a', 'docker logs -f web', 'docker volume ls', 'docker rm -f web', 'docker image prune -f', 'docker -Hunix:///var/run/docker.sock ps', 'docker compose down', 'docker compose -f a.yml logs web', 'docker compose config', 'docker inspect web', 'docker tag a b', 'docker cp a:/x y'])
+})
+
+test('PowerShell: a call on an object is harmless only when its method is known to be', () => {
+  waits(['(New-Object Net.WebClient).UploadString("https://a.example.com","x")', '[System.Net.Http.HttpClient]::new().PostAsync($u, $c).Result', '$r = [System.Net.WebRequest]::Create($u); $r.Method = "POST"; $r.GetResponse()', '$repo.Delete()', '$blob.DeleteIfExists()', '$client.Execute($req)',
+    '$c = New-Object System.Net.Sockets.TcpClient("a.example.com", 25); $w.Write("x")', '[My.Tool]::Go()', '[void]$client.SendAsync($m)', 'Add-Type -Path x.dll; [X.Y]::Sync()'], 'powershell')
+  flows(['$x.Add("a")', '$sw.Stop()', '$a.Split(",").Trim()', '[IO.File]::WriteAllText($p, $t)', '[System.IO.File]::ReadAllText($p).Replace("a","b")', '[Math]::Round($x, 2)', '[regex]::Matches($t, "x").Count', '(Get-Date).ToString("o")', '(Get-Content a.txt).Length', '[DateTime]::Now.AddDays(-1)',
+    '[System.Text.Encoding]::UTF8.GetString($b)', '[Environment]::GetEnvironmentVariable("X")', '[Convert]::ToBase64String($b)', '$m.Groups[1].Value.Substring(0, 3)', '[guid]::NewGuid().ToString()', '[Console]::OutputEncoding = [Text.Encoding]::UTF8', '[string]::Join(",", $a)', '$p.WaitForExit()', '$list.ToArray()'], 'powershell')
+})
+
+test('PowerShell: opening a connection is not local, even when nothing is called on it', () => {
+  waits(['$c = New-Object System.Net.Sockets.TcpClient("a.example.com", 25)', '$c = New-Object Net.Sockets.TcpClient $h, 25', '$c = New-Object -TypeName System.Net.Sockets.TcpClient -ArgumentList $h, 25', '$c = [System.Net.Sockets.TcpClient]::new("a.example.com", 25)'], 'powershell')
+  flows(['[System.Net.WebUtility]::UrlEncode($t)', '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12', '$b = New-Object System.Text.StringBuilder'], 'powershell')
+})
+
+test('curl: what a file or another protocol makes it do is not a read', () => {
+  waits(['curl -K request.cfg https://api.example.com/x', 'curl --config post.cfg', 'curl -sK x.cfg', 'curl -Q "DELE old.tgz" ftp://files.example.com/', 'curl --quote "DELE x" sftp://host/', 'curl --mail-from a@x.example --mail-rcpt b@y.example smtp://mail.example.com', 'curl --expand-data "{{x}}" https://a.example.com'])
+  flows(['curl -sSfL https://a.example.com -o x', 'curl -s https://a.example.com?q=-K', 'curl -H "X-Quote: 1" https://a.example.com'])
+})
+
+test('a query that calls a function nobody listed is not called a read', () => {
+  waits(['psql -h db.prod -c "select net.http_post(\'https://a.example.com\', \'{}\'::jsonb)"', 'psql -h db.prod -c "select cron.schedule(\'n\', \'* * * * *\', \'x\')"', 'psql -h db.prod -c "select refund_order(4)"', 'psql -h db.prod -c "select dblink_exec(\'x\')"'])
+  flows(['psql -h db.prod -c "select count(*), max(created_at) from orders where id in (1,2) and (a or b)"', 'psql -h db.prod -c "with t as (select 1) select coalesce(sum(x), 0)::numeric(10,2) from t"', 'psql -h db.prod -c "select pg_size_pretty(pg_total_relation_size(\'a\'))"', 'psql -h db.prod -c "select date_trunc(\'day\', now()) - interval \'1 day\'"'])
+  assert.equal(toolKind('mcp__db__execute_sql', { query: 'select refund_order(4)' }), 'write')
+  assert.equal(toolKind('mcp__db__query', { sql: 'select refund_order(4)' }), 'write')
+  assert.equal(toolKind('mcp__db__query', { sql: 'select count(*) from a' }), 'read')
+})
+
+test('code and tools that can reach out are not called local', () => {
+  waits(['php -r "mail(\'a@b.example\',\'s\',\'m\');"', 'php -r "file_get_contents(\'x\');"', 'ruby -e "require \'net/http\'"', 'ruby -e "%x(./sync)"', 'perl -e "use LWP::Simple; get(1)"', 'perl -e "system(1)"', 'python -c "import json, boto3; boto3.client(1).put_object()"', 'python -c "if 1: import boto3"', 'python -c "__import__(\'x\').go()"',
+    'node --input-type=module -e "import \'./sync.mjs\'"', 'node --input-type=module -e "import a from \'./sync.mjs\'"', 'node -e "require(process.argv[1])" ./sync.js', 'node -e "require(\'node:tls\').connect(1)"', 'node -e "new WebSocket(u)"', 'node -e "eval(x)"', 'python -c "import os; os.startfile(1)"',
+    'printf x | openssl s_client -connect smtp.example.com:587', 'ffmpeg -re -i a.mp4 -f flv rtmp://live.example.com/app/key', 'awk \'{ system("./sync " $1) }\' a.txt', 'awk \'{ print | "./sync" }\' a.txt', 'trap "gh pr create" EXIT', 'sqlite3 a.db ".shell ./sync"', './test', './scripts/date', 'tools/patch.exe', 'npx @acme/test'])
+  flows(['openssl rand -hex 16', 'ffmpeg -i a.mp4 b.gif', 'awk \'{ print $1 }\' a.txt', 'trap "rm -f x" EXIT', 'sqlite3 a.db "select 1"', '/usr/bin/date', './node_modules/.bin/eslint .', '.venv/Scripts/pytest.exe -q', 'python -c "import json, sys; print(json.load(sys.stdin))"', 'python -c "import os.path as p, re"', 'npx eslint .', 'node -e "const fs = require(\'fs\'); fs.writeFileSync(1, 2)"',
+    'perl -v', 'php -r "echo 1;"', 'sed -n "1,5p" a.txt'])
+})
+
+test('ordinary work on this machine is not taken for a change somewhere else', () => {
+  flows(['kubectl kustomize ./overlays/dev', 'helm dependency update', 'helm create mychart', 'helm package .', 'supabase migration new add_users', 'supabase functions new hello', 'supabase db reset', 'supabase functions serve', 'wrangler d1 execute db --local --command "select 1"', 'vercel -v', 'gh auth status', 'gh auth setup-git',
+    'gh config set editor vim', 'gh alias set co "pr checkout"', 'aws sso login --profile dev', 'aws --endpoint-url http://localhost:4566 s3 mb s3://t', 'kubectl logs -c sync web-1', 'nc -l 8080', 'fly auth whoami', 'eas whoami', 'terraform workspace select dev'])
+  waits(['supabase db reset --linked', 'supabase db push', 'wrangler d1 execute db --remote --command "delete from a"', 'wrangler d1 execute db --command "delete from a"', 'aws --endpoint-url https://s3.example.com s3 mb s3://t', 'kubectl -n sync delete pod a', 'gh secret set A', 'gh pr merge 4 --squash --subject -h', 'heroku run rake db:migrate -h', 'helm upgrade a b', 'terraform workspace select dev && terraform apply'])
+})
+
 test('a name or a flag value that looks like a read verb does not hide what the command does', () => {
   is('write', 'aws --profile dev ec2 terminate-instances --instance-ids i-1', 'kubectl --context dev delete deployment api', 'kubectl -n test delete pod api-1', 'kubectl --context dev drain node-1',
     'az group delete --name test --yes', 'vercel rm test --yes', 'aws logs put-retention-policy', 'stripe events resend evt_1', 'heroku ps:scale web=1', 'terraform test', 'gh label clone a/b',
@@ -280,6 +347,51 @@ test('a terminal asks about a command Leg cannot judge when nobody saw the end o
   assert.doesNotMatch(told, /cannot tell/, 'an answered question is not asked again')
   const ended = terminalOutside(term({ transcript_path: keep('ended-unknown', use('a', 'node sync.js'), result('a')) }))
   assert.deepEqual(ended.ask, [], 'one that came back is for the next agent to read about, not to wait for')
+})
+
+test('a card made from a terminal asks about a command Leg cannot judge that went wrong, and is told of one that ended well', async () => {
+  const from = async (slug, ...rows) => {
+    const sid = newSessionId('claude')
+    createSession({ id: sid, agent: 'claude', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })
+    updateSession(sid, { ...term({ transcript_path: keep(slug, ...rows) }), status: 'ended' })
+    const { card_id: id } = await createCard({ task: slug, repo, slug, chain: 'fake-claude', leases: [`docs/${slug}.md`], queue: true })
+    ledgerUpdate(id, { patch: { lineage: { from: sid } } })
+    return id
+  }
+  const wrong = JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'connection reset', is_error: true }] } })
+  const failed = await from('unjudged-failed', use('a', 'node sync.js'), wrong)
+  assert.equal((await runCard(failed)).status, 'paused')
+  assert.equal(readRuns(failed).length, 0)
+  assert.match(lookFirst(readCard(failed))[0].why, /node sync\.js.*came back with an error/)
+  const ended = await from('unjudged-ended', use('a', 'node sync.js'), result('a'))
+  assert.equal((await runCard(ended)).status, 'done')
+  assert.match(foundLines(ended).join('\n'), /cannot tell.*node sync\.js/)
+})
+
+test('a verdict an older Leg wrote down is worked out again', async () => {
+  const ran = JSON.stringify({ items: [{ type: 'command_execution', command: 'node sync.js', status: 'completed', exit_code: 0 }], then: 'limit' })
+  const { card_id: id } = await createCard({ task: 'older', repo, slug: 'older', chain: 'fake-claude', pipeline: build({ adapter: 'fake-codex', fakeMode: 'calls', fakeContent: ran }, { adapter: 'fake-claude' }), leases: ['docs/older.md'], queue: true })
+  assert.equal((await runCard(id)).status, 'paused')
+  const { rules, ...now } = readRuns(id)[0].outside
+  assert.ok(rules, 'a verdict names the rules it was made with')
+  updateRun(id, 1, (r) => ({ ...r, outside: { ...now, possible: false, why: null, calls: [] } }))
+  assert.equal(lookFirst(readCard(id)).length, 1)
+})
+
+test('the network setting is true or false, and a word for it is refused', async () => {
+  for (const network of ['false', '0', 'no', 0, 1]) await assert.rejects(createCard({ task: 'x', repo, slug: 'net-word', chain: 'fake-claude', pipeline: build({ adapter: 'fake-claude', network }), leases: ['docs/x.md'] }), /network must be true or false/, String(network))
+  const { card_id: id } = await createCard({ task: 'x', repo, slug: 'net-null', chain: 'fake-claude', pipeline: build({ adapter: 'fake-claude', network: null }), leases: ['docs/net-null.md'] })
+  assert.equal(readCard(id).pipeline[0].chain[0].network, undefined)
+})
+
+test('a claim on a card that cannot be read is somebody\'s, not nobody\'s', async () => {
+  const { card_id: id } = await createCard({ task: 'claim', repo, slug: 'claim', chain: 'fake-claude', leases: ['docs/claim.md'], queue: true })
+  const file = join(HOME, 'cards', id, 'driver.lock')
+  mkdirSync(file) // reading it fails, and not because it is missing
+  assert.equal((await runCard(id)).status, 'queued')
+  assert.equal(readRuns(id).length, 0)
+  rmdirSync(file)
+  assert.equal((await runCard(id)).status, 'done')
 })
 
 test('a card made from a terminal asks about the agent nobody could read, two agents ago', async () => {

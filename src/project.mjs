@@ -101,7 +101,7 @@ export async function standing(card, opts = {}) {
   }
   if (card.status === 'killed') return { ...base, state: 'cancelled', why: 'A person stopped it.' }
   const driver = driverAlive(card.card_id)
-  if (driver) return { ...base, state: 'running', why: `Process ${driver} has it.` }
+  if (driver) return { ...base, state: 'running', why: driver === 'unknown' ? 'Leg cannot read who has it.' : `Process ${driver} has it.` }
   const uncertain = uncertainEffect(card, opts)
   if (uncertain) return { ...base, ...uncertain, state: 'uncertain', why: `${uncertain.why} Look before running it again.` }
   if (card.status === 'needs_approval') return { ...base, state: 'approval', why: `The next agent, ${stationOf(card)?.chain?.[card.leg]?.adapter ?? 'unknown'}, needs your approval.` }

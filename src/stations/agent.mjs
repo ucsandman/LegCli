@@ -5,10 +5,10 @@
 import { keepTerminals, lookFirst, lookHow, lookWhy } from '../outside.mjs'
 
 export async function run({ id, card, station, worktree, actor, ops }) {
-  const { unsettledRun, unappliedRun, ledgerUpdate, pidAlive, ledgerAppend, patchRun, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, log, stillDriving } = ops
+  const { unsettledRun, unappliedRun, ledgerUpdate, pidAlive, ledgerAppend, patchRun, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, leave, stillDriving } = ops
   const pending = unsettledRun(id)
   if (pending?.driver_pid && pending.driver_pid !== process.pid && pidAlive(pending.driver_pid)) {
-    log(`card ${id}: run ${pending.run} is driven by pid ${pending.driver_pid}; not attaching`)
+    leave(id, `: run ${pending.run} is driven by pid ${pending.driver_pid}; not attaching`)
     return { card, done: true }
   }
   if (pending) {
@@ -26,7 +26,7 @@ export async function run({ id, card, station, worktree, actor, ops }) {
   const runRecord = pending ? await waitForRun(id, pending.run) : finished ?? await runLeg(card, station, worktree)
   // fenced: another process holds this card's claim now, so the verdict is its to apply
   if (!stillDriving(id)) {
-    log(`card ${id}: the claim moved to another process; run ${runRecord.run} is left to it`)
+    leave(id, `: the claim moved to another process; run ${runRecord.run} is left to it`)
     return { card: readCard(id), done: true }
   }
   const fresh = readCard(id)

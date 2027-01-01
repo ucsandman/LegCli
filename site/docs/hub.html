@@ -267,13 +267,13 @@ sets out to forge it.</li>
 <li>Recovery from a project id is tested with a scripted process and fake
 agents. What a real model does with the same record has not been measured;
 see <a href="https://www.npmjs.com/package/@ucsandman/legcli">arena-plan.md</a>.</li>
-<li>Leg knows a command that changes something outside by its name and flags. That
-list is never complete: three reviews of it each found spellings it misread,
-and those are fixed and tested. A command Leg does not
-know pauses the card, so what can slip through is one it takes for harmless. In
-a count over 159 short conversations on one machine, 72 ran a command Leg could
-not judge and no change it knew: a card like that waits for you when its step
-has to run again. Write <code>network: false</code> on a step that stays on this machine
+<li>Leg sorts commands by name, verb and flags. Each of the four reviews found
+spellings it misread, and those are fixed and tested. Since the fourth, what
+Leg does not know waits, so what can slip through is a command on its list of
+harmless ones that is not: tests that post somewhere, or a build that uploads.
+In a count over 162 short conversations on one machine, 75 ran a command Leg
+could not judge and no change it knew: a card like that waits for you when its
+step has to run again. Write <code>network: false</code> on a step that stays on this machine
 to take it out of that. Leg does not check that you are right.</li>
 <li>A step that finished and whose record cannot be read is taken as local unless
 it has <code>network: true</code>.</li>
