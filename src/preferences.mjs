@@ -2,9 +2,9 @@
 // a copy of these preferences when it starts; later edits do not silently
 // change terminals that are already running.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { home } from './store.mjs'
-import { writeJsonAtomic, withFileLock } from './fsx.mjs'
+import { canonPath, realPath, writeJsonAtomic, withFileLock } from './fsx.mjs'
 import { MODEL_ALIASES } from './buckets.mjs'
 import { readAccounts, ACCOUNT_NAME_RE } from './accounts.mjs'
 
@@ -283,6 +283,18 @@ export function requireHarness(patch, current = HARNESS_DEFAULTS) {
   return next
 }
 
+// The projects a person said stay on this machine: a command Leg cannot judge
+// does not stop a card there (src/outside.mjs). One entry changes at a time, so
+// two pages that are open never write over each other's answer.
+const normalizeStaysHere = (value) => (Array.isArray(value) ? value.filter((r) => typeof r === 'string' && isAbsolute(r)) : [])
+export function requireStaysHere(value) {
+  if (typeof value?.repo !== 'string' || !isAbsolute(value.repo)) throw new TypeError('stays_here needs the full path of a project folder')
+  if (typeof value.stays !== 'boolean') throw new TypeError('stays_here needs stays: true or false')
+  return { repo: realPath(value.repo), stays: value.stays }
+}
+export const sameFolder = (repo) => { const key = canonPath(repo); return (r) => canonPath(r) === key }
+export const staysHere = (repo) => Boolean(repo) && readPreferences().stays_here.some(sameFolder(repo))
+
 export function preferencesFile() { return join(home(), 'preferences.json') }
 
 export function resolveAutoApprove({ env = process.env, preferences = null, cliFlag = null } = {}) {
@@ -304,7 +316,7 @@ export function resolveAutoApprove({ env = process.env, preferences = null, cliF
 // for a permission nobody wanted is worse than no toggle.
 const defaults = () => {
   const ladder = defaultLadder()
-  return { handoff_order: orderFromLadder(ladder), handoff_ladder: ladder, climb_back: 'next-handoff', may_spend: false, reserve: {}, auto_approve: false, notify_terminal: true, notify_board: false, harness: { ...HARNESS_DEFAULTS } }
+  return { handoff_order: orderFromLadder(ladder), handoff_ladder: ladder, climb_back: 'next-handoff', may_spend: false, reserve: {}, auto_approve: false, notify_terminal: true, notify_board: false, stays_here: [], harness: { ...HARNESS_DEFAULTS } }
 }
 
 // The file verbatim, or null when there is not one Leg can parse. Used by
@@ -332,6 +344,7 @@ export function readPreferences() {
       notify_terminal: value?.notify_terminal !== false,
       notify_board: value?.notify_board === true,
       harness: normalizeHarness(value?.harness),
+      stays_here: normalizeStaysHere(value?.stays_here),
     }
   } catch {
     return defaults()
@@ -347,6 +360,7 @@ export function writePreferences(patch) {
   const order = patch?.handoff_order !== undefined ? requireHandoffOrder(patch.handoff_order) : undefined
   const climbBack = patch?.climb_back !== undefined ? requireClimbBack(patch.climb_back) : undefined
   const reserve = patch?.reserve !== undefined ? requireReserve(patch.reserve) : undefined
+  const stays = patch?.stays_here !== undefined ? requireStaysHere(patch.stays_here) : undefined
   mkdirSync(home(), { recursive: true })
   return withFileLock(preferencesFile() + '.lock', () => {
     const current = readPreferences()
@@ -370,6 +384,7 @@ export function writePreferences(patch) {
     if (patch?.notify_terminal !== undefined) next.notify_terminal = Boolean(patch.notify_terminal)
     if (patch?.notify_board !== undefined) next.notify_board = Boolean(patch.notify_board)
     if (patch?.harness !== undefined) next.harness = requireHarness(patch.harness, current.harness)
+    if (stays) next.stays_here = [...current.stays_here.filter((r) => !sameFolder(stays.repo)(r)), ...(stays.stays ? [stays.repo] : [])]
     writeJsonAtomic(preferencesFile(), next)
     return next
   })

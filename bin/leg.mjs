@@ -4,6 +4,7 @@
 //   leg card add --repo <p> --task "<t>" --chain claude,codex [--pipeline preset|file] …
 //   leg card ls [--json] | show <id> | run <id> | rm <id> [--delete-branch] | events <id>
 //   leg card <pause|resume|kill|approve|handoff-now|rerun> <id> | reassign <id> --adapter a [--mode m]
+//   leg card found <id> --happened yes|no --evidence "what you saw"   (after looking where it would show)
 //   leg scheduler start [--ticks N] [--interval-ms N] | status | stop
 //
 // Startup cost matters here: every command, `--version` included, paid for
@@ -287,6 +288,13 @@ async function main() {
       }
       requestControl(id, { handoff: true })
       return out(`handoff requested for ${id}`)
+    }
+    if (cmd === 'found') {
+      const { FoundError, recordTerminalFound } = await import('../src/outside.mjs')
+      try {
+        return out(recordTerminalFound(id, { happened: args.happened, evidence: args.evidence }, { type: 'human', id: args.actor || 'local' })
+          ? `${id}: recorded. Its terminal starts the next agent and tells it.` : `${id}: there is no open question about it`)
+      } catch (err) { if (err instanceof FoundError) die(2, err.message); throw err }
     }
     if (cmd === 'end') { allow(s, 'end'); requestControl(id, { end: true }); return out(`end requested for ${id}`) }
     if (cmd === 'rm') {
@@ -591,9 +599,9 @@ async function main() {
       return
     }
     if (cmd === 'run') {
-      const { runCard } = await import('../src/orchestrator.mjs')
+      const { runCard, whyLeft } = await import('../src/orchestrator.mjs')
       const final = await runCard(id)
-      out(`${final.card_id} ${final.status} at ${final.station}`)
+      out(`${final.card_id} ${final.status} at ${final.station}${whyLeft(id) ? ` (left alone: card${whyLeft(id)})` : ''}`)
       process.exit(final.status === 'done' ? 0 : 1)
     }
     if (cmd === 'rm') {
@@ -605,6 +613,13 @@ async function main() {
       rmSync(cardDir(id), { recursive: true, force: true })
       return out(`removed ${id}`)
     }
+    if (cmd === 'found') {
+      const { FoundError, recordFound } = await import('../src/outside.mjs')
+      try {
+        const runs = recordFound(id, { happened: args.happened, evidence: args.evidence }, { type: 'human', id: args.actor || 'local' })
+        return out(runs.length ? `${id}: recorded for ${runs.join(', ').toLowerCase()}. Nothing was started; leg card resume ${id} carries on.` : `${id}: there is no open question about it`)
+      } catch (err) { if (err instanceof FoundError) die(2, err.message); throw err }
+    }
     const human = { queue: 'enqueue', pause: 'pause', resume: 'resume', kill: 'kill', approve: 'approve', 'handoff-now': 'handoff_now', rerun: 'rerun', reassign: 'reassign' }[cmd]
     if (human) {
       const { humanAction } = await import('../src/orchestrator.mjs')
@@ -612,7 +627,29 @@ async function main() {
       const next = humanAction(id, human, payload, { type: 'human', id: args.actor || 'local' })
       return out(`${next.card_id} ${next.status} at ${next.station} leg ${next.leg}`)
     }
-    die(2, `unknown card command "${cmd}" (add|ls|show|run|rm|events|queue|pause|resume|kill|approve|handoff-now|rerun|reassign)`)
+    die(2, `unknown card command "${cmd}" (add|ls|show|run|rm|events|queue|pause|resume|kill|approve|found|handoff-now|rerun|reassign)`)
+  }
+  if (group === 'project') {
+    // What is finished, checked, stuck or ready in one repo's cards, from the
+    // project id alone (src/project.mjs).
+    const { projectCommand } = await import('../src/project.mjs')
+    const bare = typeof cmd === 'string' && cmd.startsWith('--')
+    process.exitCode = await projectCommand(bare ? 'ls' : cmd, bare ? parseArgs([cmd, ...rest]) : args, { out, die })
+    return
+  }
+  if (group === 'hub') {
+    // Which other systems the inbox and the Health page read (src/hub/).
+    const { hubCommand } = await import('../src/hub/cli.mjs')
+    const bare = typeof cmd === 'string' && cmd.startsWith('--')
+    process.exitCode = await hubCommand(bare ? 'status' : cmd, bare ? parseArgs([cmd, ...rest]) : args, { out, die })
+    return
+  }
+  if (group === 'desktop') {
+    // The same board in a window of its own (src/desktop.mjs).
+    const { desktop } = await import('../src/desktop.mjs')
+    const r = await desktop({ page: cmd, out })
+    if (!r.ok) die(1, r.error)
+    return
   }
   if (group === 'scheduler') {
     const { createScheduler, schedulerStatus, pidfile, MAX_CONCURRENT } = await import('../src/scheduler.mjs')
@@ -666,7 +703,7 @@ async function main() {
       const code = await attach(group, [cmd, ...rest].filter((x) => x !== undefined), { open: (process.env.LEG_NO_OPEN || process.env.BATON_NO_OPEN) !== '1' })
       process.exit(code)
     }
-    die(2, `unknown command "${group}" (claude|codex|agy|grok|sessions|ladder|history|worktrees|digest|resume|accounts|harness|license|share|up|down|status|open|card|scheduler|uninstall)`)
+    die(2, `unknown command "${group}" (claude|codex|agy|grok|sessions|ladder|history|worktrees|digest|resume|accounts|harness|license|share|up|down|status|open|desktop|hub|card|project|scheduler|uninstall)`)
   }
   const { PRESET_NAMES } = await import('../src/presets.mjs')
   out(`leg ${VERSION}, your coding agents, with a board alongside and a handoff when one hits its limit
@@ -696,11 +733,16 @@ async function main() {
   accounts ls|add <agent> <name>|rm|terms        optional second login for claude or codex
   harness status|enable|sync|check|explain|...   carry the source agent's rules, hooks, skills, agents, commands and MCP
                                 servers to the agent a hand-off lands on; off until enabled (leg harness help)
+  project ls|show <id>|resume <id>   one repo's cards from the project id alone: finished and checked, finished and
+                                not checked, waiting on you, and ready; resume starts only the ready ones
   license [status|activate <key>|deactivate|refresh]
                                 personal or team license status and management
   share status|on|add <name>|rotate <name>|rm <name>|off
                                 more than one human on the board, off by default
   down | status | open          the board
+  desktop [inbox|projects|health]   the board in a window of its own (Edge or Chrome, its own profile)
+  hub [status] | connect <source> <url or folder> | disconnect <source>
+                                other systems the inbox and Health page read: DashClaw, agent-comms, Agnostic AI, declick
   uninstall [--yes]             removes only what Leg added (~/.leg, and legacy ~/.baton)
   extras (v0.1 pipelines): up, card ..., scheduler ...   presets: ${PRESET_NAMES.join(', ')}`)
 }

@@ -22,7 +22,7 @@ table in [cli-contracts.md](cli-contracts.md#the-terminal-lifecycle).
 | `warning` | near limit | yes | a usage window crossed `LEG_WARN_PCT` (default 85) |
 | `limit` | limit hit | yes | the agent reported its usage limit; the account is walled |
 | `handing_off` | handing off | yes | the bundle is being saved and the next option chosen |
-| `waiting` | waiting for reset | yes | every option is walled; the terminal counts down to the first reset (`session.waiting`) and then starts that agent from the bundle |
+| `waiting` | waiting for reset, or waiting on you | yes | every option is walled and the terminal counts down to the first reset, or a step outside has no confirmed result and it waits for you to say what is there (`session.waiting.type`: `reset` or `outside`); then the next agent starts from the bundle |
 | `handed_off` | handed off | no | legacy: never written by this version and has no way in or out; kept so an older record still reads |
 | `ended` | ended | no | the agent exited, or End was pressed |
 | `lost` | lost | no | the runner process that owned the terminal is gone; never shown as live |
@@ -209,7 +209,7 @@ across `src/chain.mjs`, `src/orchestrator.mjs`, `src/scheduler.mjs`,
 | `approval_needed` | the card is parked for Approve (gated leg or a PR was opened) |
 | `approved` | a human clicked Approve |
 | `reassigned` | a human changed the current leg's adapter/mode |
-| `paused` | a human clicked Pause |
+| `paused` | a human clicked Pause, or starting the next agent could repeat something outside this machine ("before repeating <station>: …") |
 | `resumed` | a human clicked Resume |
 | `killed` | a human clicked Kill |
 | `done` | the card finished all stations |
@@ -218,6 +218,31 @@ across `src/chain.mjs`, `src/orchestrator.mjs`, `src/scheduler.mjs`,
 | `status` | a status note that doesn't fit another type (e.g. "rerun from build leg 0") |
 | `harness` | the portable harness was prepared for the adapter about to run; the summary names the state, the body what was dropped |
 | `harness_blocked` | the strict harness policy refused the adapter; the leg fails as `launch_failed` and does not advance |
+
+## Card standings (`leg project show`, Projects page)
+
+Source: `src/project.mjs` `STATES`. Where a card stands for someone picking the
+project up, which is not the same as its status.
+
+| standing | meaning |
+|----------|---------|
+| `verified` | Leg ran the check after the agent stopped, it passed, and the files are the ones it ran on |
+| `unverified` | finished by its own account, or the files changed after the check |
+| `running` | a live driver holds it |
+| `claimable` | `leg project resume` may start it |
+| `approval` | waits for a person |
+| `paused` | paused by a person |
+| `failed` | failed, and only a person reruns it |
+| `uncertain` | cut off during a step with an outside effect; look before doing anything |
+| `cancelled` | killed |
+
+## Inbox statuses
+
+Source: `src/hub/contract.mjs` `STATUS_LABELS`: `requested`, `waiting`,
+`approved`, `running`, `blocked`, `conflict`, `claimed`, `completed`,
+`verified`, `failed`, `denied`, `expired`, `cancelled`, `lost`, `unreadable`.
+`claimed` is a completion whose own evidence does not hold. Sources are `ok`,
+`stale`, `unavailable` or `unconfigured`. See [hub.md](hub.md#inbox).
 
 ## Actor types
 
@@ -287,7 +312,7 @@ and `README.md`.
   "Station kinds" list both use `agent`/`human`/`test`/`land`.
 - CLI human-action verbs in `bin/leg.mjs` (`pause`, `resume`, `kill`,
   `approve`, `handoff-now`, `rerun`, `reassign`) are the same 7 words as
-  `HUMAN_ACTIONS`, spelled with hyphens instead of underscores on the CLI
+  `HUMAN_ACTIONS` (`found` is not one: it records an answer and moves nothing), spelled with hyphens instead of underscores on the CLI
   surface (`handoff-now` vs `handoff_now`), a deliberate, consistent
   per-surface convention, not a mismatch.
 - One mismatch found: the bounce chip splits on the first colon **or**

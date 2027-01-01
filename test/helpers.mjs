@@ -49,6 +49,18 @@ export function licenseHome(home, payload = {}) {
   return home
 }
 
+// Runs `fn` as somebody whose home folder is `dir`: where a client with no
+// setting of its own (agy) keeps its conversations.
+export async function asUser(dir, fn) {
+  const { USERPROFILE, HOME } = process.env
+  process.env.USERPROFILE = dir
+  process.env.HOME = dir
+  try { return await fn() } finally {
+    if (USERPROFILE === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = USERPROFILE
+    if (HOME === undefined) delete process.env.HOME; else process.env.HOME = HOME
+  }
+}
+
 export function testEnv(home, extra = {}) {
   // Pin permission and trust settings so the developer's explicit opt-ins
   // cannot affect a test. Tests of these settings clear or override them.

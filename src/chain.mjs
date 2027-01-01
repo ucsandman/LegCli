@@ -19,6 +19,7 @@ export const TRANSITIONS = [
   ['running', 'leg:completed', 'waiting_human', 'agent leg completed and a human station is next'],
   ['running', 'leg:handoff', 'handing_off', 'limit | incomplete | no_progress | stalled | failed and the chain has a next leg'],
   ['running', 'leg:handoff', 'failed', 'same outcomes with the chain exhausted'],
+  ['running', 'look_first', 'paused', 'an earlier run of this step may have changed something outside this machine; no agent starts until a human records what the destination shows'],
   ['running', 'leg:auth_failed', 'failed', 'Leg/environment fault; no advance; human fixes and clicks Rerun'],
   ['running', 'leg:launch_failed', 'failed', 'same'],
   ['running', 'leg:killed', 'killed', 'the leg was killed from the board'],
@@ -43,8 +44,8 @@ export const TRANSITIONS = [
 ]
 
 export class IllegalTransition extends Error {
-  constructor(from, action, to) {
-    super(`illegal transition ${from} --${action}--> ${to ?? '?'}`)
+  constructor(from, action, to, message = null) {
+    super(message ?? `illegal transition ${from} --${action}--> ${to ?? '?'}`)
     this.name = 'IllegalTransition'
   }
 }
@@ -136,6 +137,12 @@ export function transition(card, action, payload = {}) {
       }
       throw new Error(`unknown leg outcome "${outcome}"`)
     }
+    // the one gate before an agent is launched (src/outside.mjs lookFirst)
+    case 'look_first': {
+      assertStatus(card, action, ['running'])
+      events.push(ev('paused', `before repeating ${card.station}: ${payload.why}`, payload.how))
+      return { card: { ...card, status: 'paused', paused_for: 'outside' }, events }
+    }
     case 'bundle_written': {
       assertStatus(card, action, ['handing_off'])
       const nextLeg = card.next_leg ?? card.leg + 1
@@ -195,7 +202,7 @@ export function transition(card, action, payload = {}) {
     case 'pause': {
       assertStatus(card, action, ['running'])
       events.push(ev('paused', 'paused by human'))
-      return { card: { ...card, status: 'paused' }, events }
+      return { card: { ...card, status: 'paused', paused_for: null }, events }
     }
     // Take over: a human opens an interactive terminal in this card's worktree.
     // `pause` is legal from `running` alone, so a queued or handing_off card
@@ -207,7 +214,7 @@ export function transition(card, action, payload = {}) {
     case 'take_over': {
       assertStatus(card, action, NON_TERMINAL)
       events.push(ev('taken_over', `taken over by a human at ${card.station} leg ${card.leg} (was ${card.status})`))
-      return { card: { ...card, status: 'paused' }, events }
+      return { card: { ...card, status: 'paused', paused_for: null }, events }
     }
     case 'resume': {
       assertStatus(card, action, ['paused'])

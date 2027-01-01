@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leg inbox</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="brand"><span class="brand-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="currentColor"/><path d="M8 5.5v8.5l4 4h5" stroke="#0E1012" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></span> Leg</p>
+    <nav class="nav" id="nav" aria-label="Pages">
+      <a class="nav-link" href="/">Board</a>
+      <a class="nav-link" href="/inbox" data-owner data-page="inbox">Inbox <span class="nav-count" id="nav-count" hidden></span></a>
+      <a class="nav-link" href="/projects" data-owner data-page="projects">Projects</a>
+      <a class="nav-link" href="/health" data-owner data-page="health">Health</a>
+      <a class="nav-link" href="/floor">Floor</a>
+    </nav>
+  </header>
+
+  <section class="verdict verdict--page" aria-label="In short">
+    <h1 id="hub-line">Reading.</h1>
+    <p id="hub-sub"></p>
+  </section>
+
+  <!-- the same strip the board and the floor draw (strip.js); Projects only -->
+  <section class="capacity" id="hub-capacity" aria-label="Capacity by login" hidden>
+    <div class="capacity-strip"><div class="cap-tokens" id="capacity-tokens"></div></div>
+  </section>
+
+  <!-- hub.js draws one of three pages here, by address -->
+  <main id="hub"></main>
+
+</div>
+
+<div class="sysmsg" id="toast" role="status" aria-live="polite"></div>
+
+<script src="strip.js" defer></script>
+<script src="nav.js" defer></script>
+<script src="hub.js" defer></script>
+</body>
+</html>

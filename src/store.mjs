@@ -6,7 +6,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { readEvents as ledgerReadEvents } from './ledger.mjs'
+import { readJsonOr } from './fsx.mjs'
+import { CARD_CHANGED_EXIT, readEvents as ledgerReadEvents } from './ledger.mjs'
 
 const SRC = dirname(fileURLToPath(import.meta.url))
 export const LEDGER = join(SRC, 'ledger.mjs')
@@ -24,6 +25,9 @@ export function home() {
   return leg
 }
 
+// A home scripts/demo-lifecycle.mjs made. Every page says so (src/board/nav.js).
+export const isDemoHome = () => existsSync(join(home(), 'demo.json'))
+
 export function cardDir(id) { return join(home(), 'cards', id) }
 
 export function readCard(id) {
@@ -38,12 +42,15 @@ export function listCards() {
   return readdirSync(root).sort().map(readCard).filter(Boolean)
 }
 
+// Every run of a card, oldest first. One whose record cannot be read is still
+// in the list, as { run, status: 'unreadable', unread }: an agent ran there.
 export function readRuns(id) {
   const dir = join(cardDir(id), 'runs')
   if (!existsSync(dir)) return []
   return readdirSync(dir).map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b)
     .map((n) => {
-      try { return JSON.parse(readFileSync(join(dir, String(n), 'run.json'), 'utf8')) } catch { return null }
+      const r = readJsonOr(join(dir, String(n), 'run.json'))
+      return r?.unread ? { run: n, status: 'unreadable', unread: r.unread } : r
     }).filter(Boolean)
 }
 
@@ -76,7 +83,7 @@ export function ledgerLog({ actor = BATON_ACTOR, type, summary, body }) {
   ledger(args)
 }
 
-export function ledgerUpdate(id, { status, station, leg, sessionId, patch }) {
+export function ledgerUpdate(id, { status, station, leg, sessionId, patch, expect }) {
   const args = ['update', '--card', id]
   if (status) args.push('--status', status)
   if (station) args.push('--station', station)
@@ -84,7 +91,11 @@ export function ledgerUpdate(id, { status, station, leg, sessionId, patch }) {
   if (sessionId) args.push('--session-id', sessionId)
   if (patch && Object.keys(patch).length) args.push('--patch', JSON.stringify(patch))
   if (args.length === 3) return
-  ledger(args)
+  if (expect) args.push('--expect', expect)
+  try { ledger(args) } catch (err) {
+    if (err.status === CARD_CHANGED_EXIT) throw Object.assign(new Error(`card ${id} changed since it was read`), { code: 'CARD_CHANGED' })
+    throw err
+  }
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

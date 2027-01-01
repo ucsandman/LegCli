@@ -196,10 +196,28 @@ At most one tiny prompt per CLI, each on its cheapest model, with a scratch
   allowed the write headless (observed-live).
 - Resume: `--conversation <id>` (by id) or `--continue` (most recent) (source:
   `agy --help`; docs-only until phase 5).
+- Its record of what it did:
+  `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl`,
+  one numbered step a line (observed-live, fixtures/live/agy/transcript.jsonl,
+  with its texts taken out). Calls are in `tool_calls` of a `PLANNER_RESPONSE`;
+  the results of step N are the `GENERIC` steps N+1, N+2 and so on. A command's
+  result says "The command exited with code N."; `RUNNING` means it was left in
+  the background, and an `ERROR` that starts "permission check failed" means it
+  never ran. Read on 2026-12-31 over the 501 records on one machine: all 3,101
+  command results lined up with their own call; 102 result lines were written
+  before the line of their call; and all 50 conversations that hit the limit
+  ended on an `ERROR_MESSAGE` or on a `PLANNER_RESPONSE` with no calls. So Leg
+  (`src/outside.mjs`) trusts a record that ends that way with no step missing,
+  and treats any other as one it cannot read.
 - Limit signals: see § Limit signals (phase 4).
 
 ## grok
 
+- Record of calls: `~/.grok/sessions/<folder>/<id>/chat_history.jsonl`. The
+  result of `run_terminal_command` starts with `exit: N`. One that moved to the
+  background has no such line. Read on 2026-12-31 over the 25 records on one
+  machine: 55 of 60 results had the line, and the other 5 named the background.
+  So Leg counts a command as finished only on `exit: 0`.
 - Version grok 1.0.34 (3736acbc8658) [stable] (source: `grok --version`,
   2026-09-17, and the same answer on 2026-11-25). The 2026-09-11 sweep saw 0.2.51 on a machine with no login; every
   line below was re-read on 1.0.34, and fixtures/help/grok.txt and
@@ -693,18 +711,18 @@ board's usage poller (`cron`), or the runner (`system`).
 | `warning` | `lost` | system | reapLost |
 | `limit` | `handing_off` | system | the next option is claimed (attach.mjs claimHandoffChoice) |
 | `limit` | `handing_off` | user | Hand off now while claude stood down at its own limit (attach.mjs tick) |
-| `limit` | `waiting` | system | every option is out (attach.mjs all-out wait) |
+| `limit` | `waiting` | system | every option is out (attach.mjs all-out wait), or a step outside has no confirmed result (attach.mjs askOutside) |
 | `limit` | `ended` | user | End |
 | `limit` | `ended` | system | LEG_NO_HANDOFF=1, or a stood-down claude exits (attach.mjs final write) |
 | `limit` | `lost` | system | reapLost |
 | `handing_off` | `starting` | system | the next leg starts, claude (attach.mjs runLeg) |
 | `handing_off` | `running` | system | the next leg starts, codex/agy/grok (attach.mjs runLeg) |
-| `handing_off` | `waiting` | system | no destination is open after a board request (attach.mjs all-out wait) |
+| `handing_off` | `waiting` | system | no destination is open after a board request (attach.mjs all-out wait), or a step outside has no confirmed result (attach.mjs askOutside) |
 | `handing_off` | `ended` | system | the next spawn throws, the strict harness refuses every destination (exit 5), or the 12-leg cap (exit 3) |
 | `handing_off` | `ended` | user | End, honored at the leg boundary before the next leg starts (attach.mjs legBoundary) |
 | `handing_off` | `lost` | system | reapLost |
-| `waiting` | `handing_off` | system | the first reset arrived and the next option is claimed (attach.mjs claimHandoffChoice) |
-| `waiting` | `ended` | user | End or Ctrl-C during the countdown (attach.mjs, exit 3) |
+| `waiting` | `handing_off` | system | the first reset arrived, or a person said what happened outside, and the next option is claimed (attach.mjs claimHandoffChoice) |
+| `waiting` | `ended` | user | End or Ctrl-C during the countdown or the question (attach.mjs, exit 3) |
 | `waiting` | `ended` | system | the runner exits (attach.mjs final write) |
 | `waiting` | `lost` | system | reapLost |
 | `lost` | `ended` | system | a runner the board reaped as lost exits after all (attach.mjs final write) |

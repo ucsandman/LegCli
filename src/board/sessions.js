@@ -365,7 +365,7 @@
   // already dead. The Notification shapes below are a HUMAN being waited on.
   // Both carry `type` and `since`, so the shape is told apart by the type and
   // never by the presence of a field (src/sessions.mjs createSession).
-  const NOTIFY_TYPES = ['permission_prompt', 'idle_prompt', 'agent_needs_input', 'quota_auto_resume']
+  const NOTIFY_TYPES = ['permission_prompt', 'idle_prompt', 'agent_needs_input', 'quota_auto_resume', 'outside']
   // src/taps/claude.mjs QUOTA_STAND_DOWN, character for character: two waiters
   // on one terminal is the failure to avoid, so the row says who is waiting.
   const QUOTA_STAND_DOWN = 'Claude Code is waiting at the limit itself; Leg is not handing this one off.'
@@ -2063,6 +2063,17 @@
     return regionEl
   }
 
+  // `/#session=<id>` from the inbox or the projects page opens that terminal's
+  // details, once, as soon as the first view that has it is on the page.
+  let wanted = (() => { const m = /^#session=(.+)$/.exec((typeof location !== 'undefined' && location.hash) || ''); try { return m ? decodeURIComponent(m[1]) : null } catch { return null } })()
+  function openFromLink(sessions) {
+    if (!wanted) return
+    const id = wanted
+    wanted = null
+    try { history.replaceState(null, '', location.pathname + location.search) } catch { /* the page is still the right one */ }
+    if (sessions.some((s) => s.session_id === id)) openSessionDrawer(id, 'details')
+    else sysMessage('That terminal is no longer on the board. Its conversation is in History.', 'warn')
+  }
   function openSessionDrawer(id, from) {
     drawer.id = id
     drawer.openedBy = from === 'details' ? 'details' : 'prompt'
@@ -2443,7 +2454,7 @@
       box.appendChild(el('p', { class: 'sentence tone-muted' }, ['This terminal is no longer on the board.']))
       return
     }
-    const [label] = STATUS[s.status] || [s.status]
+    const label = s.status === 'waiting' && s.waiting?.type === 'outside' ? 'waiting on you' : (STATUS[s.status] || [s.status])[0]
     const left = el('div', { class: 'detail-brand' }, [
       el('span', { class: `dot id-${idOf(s.agent)}` }),
       el('span', { class: `acct-name chip-id-${idOf(s.agent)}` }, [s.agent]),
@@ -3034,6 +3045,7 @@
     // the panel behind the expansion just changed: status, turns and what is
     // next live in the session view, so redraw the region from it
     if (drawer.id) { if (drawerSession()) renderDrawer({ timed: true }); else closeSessionDrawer() }
+    openFromLink(v.sessions || [])
   }
 
   async function refresh() {

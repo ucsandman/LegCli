@@ -10,6 +10,7 @@ import { assertAllowed, firstExisting, onPath } from './common.mjs'
 const adapter = {
   name: 'claude',
   stdin: 'pipe', // the prompt goes to stdin; argv stays short
+  takesSessionId: true, // `--session-id <uuid>` names the conversation, and its transcript, up front
   modes: {
     default: 'acceptEdits',
     // claude 2.1.332 --permission-mode choices; the bypass mode is never allowed.
@@ -38,6 +39,7 @@ const adapter = {
     const args = ['-p', '--output-format', 'json', '--permission-mode', mode]
     if (opts.maxTurns) args.push('--max-turns', String(opts.maxTurns))
     if (opts.resume) args.push('--resume', opts.resume)
+    else if (opts.sessionId) args.push('--session-id', opts.sessionId)
     if (opts.model) args.push('--model', opts.model)
     if (opts.allowedTools?.length) args.push('--allowedTools', opts.allowedTools.join(','))
     // The Agent tool is never denied: a lead without it degrades to solo (LESSONS 07-10).

@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts">How it works</a></li>
 <li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -346,11 +347,31 @@ allowed the write headless (observed-live).</p>
 <li><p>Resume: <code>--conversation &lt;id&gt;</code> (by id) or <code>--continue</code> (most recent) (source:
 <code>agy --help</code>; docs-only until phase 5).</p>
 </li>
+<li><p>Its record of what it did:
+<code>~/.gemini/antigravity-cli/brain/&lt;conversation id&gt;/.system_generated/logs/transcript_full.jsonl</code>,
+one numbered step a line (observed-live, fixtures/live/agy/transcript.jsonl,
+with its texts taken out). Calls are in <code>tool_calls</code> of a <code>PLANNER_RESPONSE</code>;
+the results of step N are the <code>GENERIC</code> steps N+1, N+2 and so on. A command&#39;s
+result says &quot;The command exited with code N.&quot;; <code>RUNNING</code> means it was left in
+the background, and an <code>ERROR</code> that starts &quot;permission check failed&quot; means it
+never ran. Read on 2026-12-31 over the 501 records on one machine: all 3,101
+command results lined up with their own call; 102 result lines were written
+before the line of their call; and all 50 conversations that hit the limit
+ended on an <code>ERROR_MESSAGE</code> or on a <code>PLANNER_RESPONSE</code> with no calls. So Leg
+(<code>src/outside.mjs</code>) trusts a record that ends that way with no step missing,
+and treats any other as one it cannot read.</p>
+</li>
 <li><p>Limit signals: see § Limit signals (phase 4).</p>
 </li>
 </ul>
 <h2 id="grok"><a class="anchor" href="#grok">grok</a></h2>
 <ul>
+<li><p>Record of calls: <code>~/.grok/sessions/&lt;folder&gt;/&lt;id&gt;/chat_history.jsonl</code>. The
+result of <code>run_terminal_command</code> starts with <code>exit: N</code>. One that moved to the
+background has no such line. Read on 2026-12-31 over the 25 records on one
+machine: 55 of 60 results had the line, and the other 5 named the background.
+So Leg counts a command as finished only on <code>exit: 0</code>.</p>
+</li>
 <li><p>Version grok 1.0.34 (3736acbc8658) [stable] (source: <code>grok --version</code>,
 2026-09-17, and the same answer on 2026-11-25). The 2026-09-11 sweep saw 0.2.51 on a machine with no login; every
 line below was re-read on 1.0.34, and fixtures/help/grok.txt and
@@ -998,7 +1019,7 @@ board&#39;s usage poller (<code>cron</code>), or the runner (<code>system</code>
 <td><code>limit</code></td>
 <td><code>waiting</code></td>
 <td>system</td>
-<td>every option is out (attach.mjs all-out wait)</td>
+<td>every option is out (attach.mjs all-out wait), or a step outside has no confirmed result (attach.mjs askOutside)</td>
 </tr>
 <tr>
 <td><code>limit</code></td>
@@ -1034,7 +1055,7 @@ board&#39;s usage poller (<code>cron</code>), or the runner (<code>system</code>
 <td><code>handing_off</code></td>
 <td><code>waiting</code></td>
 <td>system</td>
-<td>no destination is open after a board request (attach.mjs all-out wait)</td>
+<td>no destination is open after a board request (attach.mjs all-out wait), or a step outside has no confirmed result (attach.mjs askOutside)</td>
 </tr>
 <tr>
 <td><code>handing_off</code></td>
@@ -1058,13 +1079,13 @@ board&#39;s usage poller (<code>cron</code>), or the runner (<code>system</code>
 <td><code>waiting</code></td>
 <td><code>handing_off</code></td>
 <td>system</td>
-<td>the first reset arrived and the next option is claimed (attach.mjs claimHandoffChoice)</td>
+<td>the first reset arrived, or a person said what happened outside, and the next option is claimed (attach.mjs claimHandoffChoice)</td>
 </tr>
 <tr>
 <td><code>waiting</code></td>
 <td><code>ended</code></td>
 <td>user</td>
-<td>End or Ctrl-C during the countdown (attach.mjs, exit 3)</td>
+<td>End or Ctrl-C during the countdown or the question (attach.mjs, exit 3)</td>
 </tr>
 <tr>
 <td><code>waiting</code></td>

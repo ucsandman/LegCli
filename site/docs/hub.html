@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leg inbox, projects and desktop window | Leg</title>
+<meta name="description" content="One list of what needs you across your coding agents, a page per project, the health of connected systems, and the board in its own window.">
+<link rel="canonical" href="https://legcli.com/docs/hub">
+<meta name="theme-color" content="#0E1012">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://legcli.com/docs/hub">
+<meta property="og:site_name" content="Leg">
+<meta property="og:title" content="Leg inbox, projects and desktop window">
+<meta property="og:image" content="https://legcli.com/og.png?v=5">
+<meta property="og:image:secure_url" content="https://legcli.com/og.png?v=5">
+<meta property="og:image:type" content="image/png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Leg inbox, projects and desktop window">
+<meta name="twitter:description" content="One list of what needs you across your coding agents, a page per project, the health of connected systems, and the board in its own window.">
+<meta name="twitter:image" content="https://legcli.com/og.png?v=5">
+<link rel="preload" href="/fonts/atkinson-hyperlegible-next-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/azeret-mono-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script defer src="/_vercel/insights/script.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#doc">Skip to the document</a>
+<header class="docs-top">
+  <div class="docs-top-wrap">
+    <a class="docs-home" href="/">Leg</a>
+    <nav aria-label="Site"><a href="/docs">Docs</a> <a href="/#pricing">Pricing</a> <a href="/license">License</a></nav>
+  </div>
+</header>
+<div class="docs-shell">
+  <nav class="docs-nav" aria-label="Documentation">
+    <p class="docs-nav-title">Documentation</p>
+    <ul>
+<li><a href="/docs">All docs</a></li>
+<li><a href="/docs/getting-started">Install</a></li>
+<li><a href="/docs/concepts">How it works</a></li>
+<li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub" aria-current="page">Inbox and projects</a></li>
+<li><a href="/docs/configuration">Configuration</a></li>
+<li><a href="/docs/harness">Harness</a></li>
+<li><a href="/docs/history">History</a></li>
+<li><a href="/docs/cli-contracts">What it reads</a></li>
+<li><a href="/docs/adapters">Adapters</a></li>
+<li><a href="/docs/faq">FAQ</a></li>
+<li><a href="/docs/real-run">A real run</a></li>
+<li><a href="/docs/vocabulary">Vocabulary</a></li>
+<li><a href="/docs/readme">Full guide</a></li>
+<li><a href="/docs/changelog">Changelog</a></li>
+    </ul>
+  </nav>
+  <main id="doc" class="docs-body">
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#see-it-without-connecting-anything">See it without connecting anything</a></li><li><a href="#inbox">Inbox</a></li><li><a href="#projects">Projects</a></li><li><a href="#health">Health</a></li><li><a href="#connecting-a-system">Connecting a system</a></li><li><a href="#the-desktop-window">The desktop window</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#known-gaps">Known gaps</a></li></ul></nav>
+<h1 id="inbox-projects-health-and-the-desktop-window"><a class="anchor" href="#inbox-projects-health-and-the-desktop-window">Inbox, projects, health and the desktop window</a></h1>
+<p>Three pages beside the board, over the same local server. They answer three
+questions: what needs me, what is going on in each project, and are the systems
+my agents depend on working.</p>
+<p>Leg is the front door here, not a replacement. Each system keeps its own state
+and its own rules. Leg reads them, shows one list, and sends you to the owner
+when there is something to decide.</p>
+<pre><code>leg desktop [inbox|projects|health|floor]   the board in a window of its own
+leg open                                    the board in your browser
+leg hub                                     which systems Leg reads, and how each answered
+leg project ls | show &lt;id&gt; | resume &lt;id&gt;    a project from its id alone
+</code></pre>
+<h2 id="see-it-without-connecting-anything"><a class="anchor" href="#see-it-without-connecting-anything">See it without connecting anything</a></h2>
+<pre><code>node scripts/demo-lifecycle.mjs             then open http://127.0.0.1:4863/inbox
+node scripts/demo-lifecycle.mjs --window    the same, in the desktop window
+</code></pre>
+<p>Fake agents, a stand-in DashClaw and made-up projects in one temp folder. No
+model is called, and every page carries a &quot;Demo data&quot; banner. Ctrl-C stops it
+and deletes the folder.</p>
+<h2 id="inbox"><a class="anchor" href="#inbox">Inbox</a></h2>
+<p>One row per thing, whatever number of systems mention it: your terminals and
+cards, pending DashClaw approvals, and handoffs between agents. Three groups:
+<strong>Needs you</strong>, <strong>In progress</strong>, <strong>Finished</strong>.</p>
+<p>The status words are kept apart on purpose:</p>
+<table>
+<thead>
+<tr>
+<th>word on the page</th>
+<th>what is known</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>asks for approval</td>
+<td>someone asked; nobody has answered</td>
+</tr>
+<tr>
+<td>approved, not started</td>
+<td>a person said yes; nothing has run</td>
+</tr>
+<tr>
+<td>running</td>
+<td>a live process</td>
+</tr>
+<tr>
+<td>completed, not checked</td>
+<td>the agent says so, and nothing contradicts it</td>
+</tr>
+<tr>
+<td>completed, checked by Leg</td>
+<td>Leg ran the check after the agent stopped, it passed, and the files are still the ones it ran on. For something that landed: it passed on that commit before it landed</td>
+</tr>
+<tr>
+<td>says done, evidence does not hold</td>
+<td>a completion was recorded, and its own evidence disagrees: a red test, no commit, the wrong baseline, no approval</td>
+</tr>
+<tr>
+<td>two agents overlap</td>
+<td>two live terminals share a checkout, or changed the same file</td>
+</tr>
+<tr>
+<td>failed, denied, expired, cancelled, lost</td>
+<td>as the owning system recorded it</td>
+</tr>
+</tbody></table>
+<p><strong>What you can approve here.</strong> Only Leg&#39;s own cards. The button says what it
+will start, and it is bound to the card and the files in its checkout as the
+page showed them: if either changed in between, the click is refused and nothing
+moves. A DashClaw approval always opens DashClaw, which checks who may approve.</p>
+<p><strong>An empty inbox says what it read</strong>, including which DashClaw. A source that
+stopped answering is named, and its last rows stay with the time they were
+true. Leg never shows a source it could not read as quiet.</p>
+<h2 id="projects"><a class="anchor" href="#projects">Projects</a></h2>
+<p>One section per checkout: live terminals with their agent, model, branch and
+files changed, cards by standing, worktrees with uncommitted changes, the last
+landing and whether its tests ran, and the capacity of each login with its
+reset time. Terminals that can undo each other&#39;s work are called out first.</p>
+<p>Each project has an id, such as <code>my-app-1a2b3c4d</code>, made from its path. A new
+session that knows only that id can pick the work up:</p>
+<pre><code>leg project show my-app-1a2b3c4d      what is checked, only claimed, blocked or missing
+leg project resume my-app-1a2b3c4d    start what may be started, and nothing else
+</code></pre>
+<p><code>resume</code> never approves, reruns a failure, resumes a paused card, or repeats a
+step whose outside effect is unknown. Those are listed with the reason.</p>
+<h2 id="health"><a class="anchor" href="#health">Health</a></h2>
+<p>Each connected system, where it is read from, how much of it was read, and
+when. For the Agnostic AI harness: version, clients out of step, and the last
+doctor result, guard probes and learning run with when each happened. A result
+that looked at nothing is shown as no result.</p>
+<h2 id="connecting-a-system"><a class="anchor" href="#connecting-a-system">Connecting a system</a></h2>
+<p>Nothing is read until you name it. Folders can be connected on the Health page
+or in a terminal; DashClaw only in a terminal, because its key goes with the
+address.</p>
+<pre><code>leg hub connect agent-comms &lt;folder&gt;
+leg hub connect agnostic &lt;folder&gt;
+leg hub connect declick
+leg hub connect dashclaw https://your-dashclaw.example.com
+leg hub disconnect &lt;source&gt;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>system</th>
+<th>what Leg reads</th>
+<th>what Leg never does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DashClaw</td>
+<td>pending approvals over its API, at most once a minute while a page is open</td>
+<td>approve, deny, or send the key anywhere but that address</td>
+</tr>
+<tr>
+<td>agent-comms</td>
+<td>the handoff logs</td>
+<td>send, claim, approve, or run its command-line tool</td>
+</tr>
+<tr>
+<td>Agnostic AI</td>
+<td>its version and the result files its own jobs wrote</td>
+<td>run the doctor or a sync, because a full run can write in that checkout</td>
+</tr>
+<tr>
+<td>declick</td>
+<td>names, verb counts and which verb last failed</td>
+<td>run a tool, or show a tool&#39;s address or error text</td>
+</tr>
+</tbody></table>
+<p>The choice is saved in <code>hub.json</code> under <code>LEG_HOME</code>. No key is stored: set
+<code>LEG_HUB_DASHCLAW_KEY</code> where you start the board. <code>DASHCLAW_URL</code> and
+<code>DASHCLAW_API_KEY</code> are deliberately ignored here, because a machine can carry
+several DashClaws and the wrong one looks like an empty inbox. The key is taken
+out of the environment of every agent and test command Leg starts.</p>
+<p>Reading DashClaw&#39;s pending list also lets DashClaw expire overdue requests, the
+same as opening its Approvals page does.</p>
+<h2 id="the-desktop-window"><a class="anchor" href="#the-desktop-window">The desktop window</a></h2>
+<p><code>leg desktop</code> opens an installed Edge or Chrome in app mode on the board that is
+already running, with its own profile folder under <code>LEG_HOME</code>. Nothing is
+bundled, installed or updated, there is no bridge between the page and your
+machine beyond the board&#39;s own API, and the board still listens on
+<code>127.0.0.1</code> only. Closing the window leaves the board and your agents running.
+Without Edge or Chrome it opens your usual browser. <code>LEG_DESKTOP_BROWSER</code> names
+another Chromium browser.</p>
+<p>It is a development preview. There is no installer, tray icon, file
+association or automatic start.</p>
+<h2 id="how-it-fits-together"><a class="anchor" href="#how-it-fits-together">How it fits together</a></h2>
+<pre><code> Leg terminals and cards   DashClaw   agent-comms   Agnostic AI   declick
+          |                   |            |             |           |
+          +------ one small read-only adapter each (src/hub/adapters) +
+                                     |
+                src/hub/inbox.mjs: cache, dedupe, join, arrange
+                src/hub/projects.mjs: group by checkout, conflicts
+                                     |
+              src/server.mjs: owner-only routes on 127.0.0.1
+                                     |
+         src/board/hub.html, hub.js, nav.js: in a browser or leg desktop
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>route</th>
+<th>does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET /api/inbox</code></td>
+<td>the list, with the state of every source</td>
+</tr>
+<tr>
+<td><code>POST /api/inbox/approve</code> <code>{id, revision}</code></td>
+<td>approve one Leg card, if it is still that revision</td>
+</tr>
+<tr>
+<td><code>POST /api/inbox/found</code> <code>{id, revision, happened, evidence}</code></td>
+<td>record what a person saw outside, for the question that was on screen</td>
+</tr>
+<tr>
+<td><code>GET /api/projects</code></td>
+<td>the projects</td>
+</tr>
+<tr>
+<td><code>GET /api/hub</code></td>
+<td>the sources and their health</td>
+</tr>
+<tr>
+<td><code>POST</code>, <code>DELETE /api/hub/sources</code> <code>{id, path}</code></td>
+<td>connect or disconnect a folder</td>
+</tr>
+</tbody></table>
+<p>On a shared board all of them are the owner&#39;s alone, and a page on another site
+cannot call them.</p>
+<h3 id="the-adapter-contract-version-1"><a class="anchor" href="#the-adapter-contract-version-1">The adapter contract, version 1</a></h3>
+<p>An adapter is an object with <code>id</code>, <code>label</code>, <code>contract: 1</code>, <code>ttlMs</code>, <code>reads</code>,
+<code>capabilities</code>, <code>where(cfg)</code> and <code>read(cfg, {now})</code>. <code>read</code> returns
+<code>{events, complete, volume: {read, total}, note, health, stale}</code> or throws a
+<code>SourceError</code> with a sentence a person can act on. An adapter on another
+contract version is refused, not guessed at. So is a handoff or declick
+manifest whose own version Leg does not know. <code>src/hub/contract.mjs</code> holds the
+event shape and the status words.</p>
+<h2 id="known-gaps"><a class="anchor" href="#known-gaps">Known gaps</a></h2>
+<ul>
+<li>&quot;Checked by Leg&quot; means the repository&#39;s own test command passed in the
+agent&#39;s checkout. An agent that weakens the tests can still get a green.
+Files git ignores are not part of what was checked, and a suite that changes
+files is never tied to a version. Nor is a checkout with uncommitted edits
+inside a submodule. A change shows on the page within about half a minute.</li>
+<li>The record itself is files in your user folder. An agent with a full shell can
+write there, so &quot;checked&quot; protects against mistakes, not against an agent that
+sets out to forge it.</li>
+<li>Recovery from a project id is tested with a scripted process and fake
+agents. What a real model does with the same record has not been measured;
+see <a href="https://www.npmjs.com/package/@ucsandman/legcli">arena-plan.md</a>.</li>
+<li>Leg sorts commands by name, verb and flags. Each of the four reviews found
+spellings it misread, and those are fixed and tested. Since the fourth, what
+Leg does not know waits, so what can slip through is a command on its list of
+harmless ones that is not: tests that post somewhere, or a build that uploads.
+In a count over 162 short conversations on one machine, 75 ran a command Leg
+could not judge and no change it knew: a card like that waits for you when its
+step has to run again. Write <code>network: false</code> on a step that stays on this machine
+to take it out of that. Leg does not check that you are right.</li>
+<li>A step that finished and whose record cannot be read is taken as local unless
+it has <code>network: true</code>.</li>
+<li>Claude Code, Codex, Grok and agy leave a record Leg can read. An agent of your
+own does not: its card always waits for you when it stops early, and its
+terminal hands off with a warning to the next agent. The warning is advice: if
+that agent&#39;s own settings allow a command without asking, nothing stops it.</li>
+<li>agy writes its record a little late, so Leg trusts one only when it ends at
+rest and has no step missing. That is how every limit seen so far ended. An
+agy killed in the middle of a step counts as an agent Leg cannot read, and so
+does one whose helper agents did the work.</li>
+<li>Your answer to &quot;did it happen?&quot; is taken as you give it. Leg checks the
+destination itself only for pull requests and DashClaw records.</li>
+<li>A card&#39;s claim is tied to a process id, and so is an agent Leg lost track of.
+If the system reuses that id for another program, the card stays held until
+that program exits. Nothing is repeated meanwhile.</li>
+<li>On macOS and Linux, Kill stops the agent and not a program it had started. Such
+a program can still finish what it was doing. A command Leg knows then waits for
+you, because its result is missing from the record.</li>
+<li>Claims, leases and duplicate receipts between agents are enforced and tested
+in agent-comms. Leg shows what its log says.</li>
+<li>The DashClaw adapter is tested against a local stand-in. Against a live one,
+only its refusals were seen (2026-12-31): a missing and an unknown key both
+show as unavailable, with the reason. DashClaw issues <code>admin</code> and <code>member</code>
+keys and no read-only one, so the full check waits for your choice of key:
+<code>node scripts/hub-live-check.mjs &lt;https://your-dashclaw&gt; --role member</code>. It
+sends GET requests only and prints counts.</li>
+<li>The desktop window has been opened on Windows 11 with Edge. macOS and Linux
+paths are written and untested.</li>
+</ul>
+
+    <hr class="docs-end">
+    <p class="docs-foot">Leg is commercial, source-available software by Wes Sander. The source you run ships in the npm package. Questions or a refund: <a href="mailto:legcli@practicalsystems.io">legcli@practicalsystems.io</a>.</p>
+  </main>
+</div>
+</body>
+</html>

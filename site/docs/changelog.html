@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts">How it works</a></li>
 <li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -54,8 +55,40 @@
     </ul>
   </nav>
   <main id="doc" class="docs-body">
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#0181-2026-11-25">0.18.1 (2026-11-25)</a></li><li><a href="#0180-2026-11-25">0.18.0 (2026-11-25)</a></li><li><a href="#0172-2026-11-25">0.17.2 (2026-11-25)</a></li><li><a href="#0171-2026-11-25">0.17.1 (2026-11-25)</a></li><li><a href="#0170-2026-11-09">0.17.0 (2026-11-09)</a></li><li><a href="#0163-2026-10-01">0.16.3 (2026-10-01)</a></li><li><a href="#0162-2026-10-01">0.16.2 (2026-10-01)</a></li><li><a href="#0161-2026-09-19">0.16.1 (2026-09-19)</a></li><li><a href="#0160-2026-09-19">0.16.0 (2026-09-19)</a></li><li><a href="#0151-2026-09-19">0.15.1 (2026-09-19)</a></li><li><a href="#0150-2026-09-18">0.15.0 (2026-09-18)</a></li><li><a href="#0140-2026-09-18">0.14.0 (2026-09-18)</a></li><li><a href="#0131-2026-09-18">0.13.1 (2026-09-18)</a></li><li><a href="#0130-2026-09-18">0.13.0 (2026-09-18)</a></li><li><a href="#0120-2026-09-17">0.12.0 (2026-09-17)</a></li><li><a href="#0110-2026-09-17">0.11.0 (2026-09-17)</a></li><li><a href="#0100-2026-09-17">0.10.0 (2026-09-17)</a></li><li><a href="#090-2026-09-16">0.9.0 (2026-09-16)</a></li><li><a href="#081-2026-09-16">0.8.1 (2026-09-16)</a></li><li><a href="#080-2026-09-16">0.8.0 (2026-09-16)</a></li><li><a href="#070-2026-09-15">0.7.0 (2026-09-15)</a></li><li><a href="#061-2026-09-15">0.6.1 (2026-09-15)</a></li><li><a href="#060-2026-09-15">0.6.0 (2026-09-15)</a></li><li><a href="#051-2026-09-15">0.5.1 (2026-09-15)</a></li><li><a href="#050-2026-09-15">0.5.0 (2026-09-15)</a></li><li><a href="#043-2026-09-14">0.4.3 (2026-09-14)</a></li><li><a href="#042-2026-09-14">0.4.2 (2026-09-14)</a></li><li><a href="#041-2026-09-14">0.4.1 (2026-09-14)</a></li><li><a href="#040-2026-09-11">0.4.0 (2026-09-11)</a></li><li><a href="#032-2026-09-11">0.3.2 (2026-09-11)</a></li><li><a href="#031-2026-09-11">0.3.1 (2026-09-11)</a></li><li><a href="#030-2026-09-11">0.3.0 (2026-09-11)</a></li><li><a href="#020-2026-09-11">0.2.0 (2026-09-11)</a></li><li><a href="#010-2026-09-10">0.1.0 (2026-09-10)</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#unreleased">Unreleased</a></li><li><a href="#0181-2026-11-25">0.18.1 (2026-11-25)</a></li><li><a href="#0180-2026-11-25">0.18.0 (2026-11-25)</a></li><li><a href="#0172-2026-11-25">0.17.2 (2026-11-25)</a></li><li><a href="#0171-2026-11-25">0.17.1 (2026-11-25)</a></li><li><a href="#0170-2026-11-09">0.17.0 (2026-11-09)</a></li><li><a href="#0163-2026-10-01">0.16.3 (2026-10-01)</a></li><li><a href="#0162-2026-10-01">0.16.2 (2026-10-01)</a></li><li><a href="#0161-2026-09-19">0.16.1 (2026-09-19)</a></li><li><a href="#0160-2026-09-19">0.16.0 (2026-09-19)</a></li><li><a href="#0151-2026-09-19">0.15.1 (2026-09-19)</a></li><li><a href="#0150-2026-09-18">0.15.0 (2026-09-18)</a></li><li><a href="#0140-2026-09-18">0.14.0 (2026-09-18)</a></li><li><a href="#0131-2026-09-18">0.13.1 (2026-09-18)</a></li><li><a href="#0130-2026-09-18">0.13.0 (2026-09-18)</a></li><li><a href="#0120-2026-09-17">0.12.0 (2026-09-17)</a></li><li><a href="#0110-2026-09-17">0.11.0 (2026-09-17)</a></li><li><a href="#0100-2026-09-17">0.10.0 (2026-09-17)</a></li><li><a href="#090-2026-09-16">0.9.0 (2026-09-16)</a></li><li><a href="#081-2026-09-16">0.8.1 (2026-09-16)</a></li><li><a href="#080-2026-09-16">0.8.0 (2026-09-16)</a></li><li><a href="#070-2026-09-15">0.7.0 (2026-09-15)</a></li><li><a href="#061-2026-09-15">0.6.1 (2026-09-15)</a></li><li><a href="#060-2026-09-15">0.6.0 (2026-09-15)</a></li><li><a href="#051-2026-09-15">0.5.1 (2026-09-15)</a></li><li><a href="#050-2026-09-15">0.5.0 (2026-09-15)</a></li><li><a href="#043-2026-09-14">0.4.3 (2026-09-14)</a></li><li><a href="#042-2026-09-14">0.4.2 (2026-09-14)</a></li><li><a href="#041-2026-09-14">0.4.1 (2026-09-14)</a></li><li><a href="#040-2026-09-11">0.4.0 (2026-09-11)</a></li><li><a href="#032-2026-09-11">0.3.2 (2026-09-11)</a></li><li><a href="#031-2026-09-11">0.3.1 (2026-09-11)</a></li><li><a href="#030-2026-09-11">0.3.0 (2026-09-11)</a></li><li><a href="#020-2026-09-11">0.2.0 (2026-09-11)</a></li><li><a href="#010-2026-09-10">0.1.0 (2026-09-10)</a></li></ul></nav>
 <h1 id="changelog"><a class="anchor" href="#changelog">Changelog</a></h1>
+<h2 id="unreleased"><a class="anchor" href="#unreleased">Unreleased</a></h2>
+<p>One inbox, a page per project, and a window of its own.</p>
+<ul>
+<li><strong>Inbox.</strong> One list of what needs you across your terminals, cards and, once
+connected, DashClaw approvals and agent handoffs. Each thing appears once.
+&quot;Says done&quot;, &quot;completed&quot; and &quot;checked by Leg&quot; are three different words.
+Leg&#39;s own cards can be approved there, bound to exactly the card and files shown;
+a DashClaw approval opens DashClaw.</li>
+<li><strong>Projects and Health.</strong> Terminals, cards, worktrees and overlaps per
+checkout, and whether each connected system answers. Nothing is read until
+you connect it with <code>leg hub connect</code> or on the Health page.</li>
+<li><strong><code>leg desktop</code></strong> opens the board in its own Edge or Chrome window. Nothing
+is installed, and the board still listens on this machine only.</li>
+<li><strong><code>leg project show|resume &lt;id&gt;</code></strong> sorts a project into checked, only
+claimed, blocked and missing from its id alone, and starts only what is safe.</li>
+<li><strong>A green test is tied to the files it ran on.</strong> A later edit takes the card
+out of checked.</li>
+<li><strong>Nothing outside is done twice.</strong> Before Leg starts an agent on work another
+one left, it reads what the earlier one did. If it may have opened a pull
+request, published, paid or sent something, the card or terminal waits, and
+the inbox asks you one question: did it happen? Your answer goes to the next
+agent. This covers usage limits, early stops, crashes, failed tests and every
+button. Local work and calls that only read still hand off by themselves.</li>
+<li><strong>A cut-off pull request is looked up, not reopened.</strong> Leg asks GitHub first.
+Records sent to DashClaw carry a key, so a second delivery makes no second row.</li>
+<li><code>leg card found</code> and <code>leg sessions found</code> answer the same question in a
+terminal.</li>
+<li><strong>A leg that finished just before a crash is not run again.</strong> Leg applies the
+verdict it had written down.</li>
+<li><strong>Two processes can no longer both take over a card whose driver died.</strong></li>
+<li>The digest no longer says a card &quot;is needs approval&quot;.</li>
+</ul>
 <h2 id="0181-2026-11-25"><a class="anchor" href="#0181-2026-11-25">0.18.1 (2026-11-25)</a></h2>
 <p>A board tab left open reads &quot;While you were away&quot; again when you come back to it.</p>
 <ul>

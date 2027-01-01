@@ -5,8 +5,8 @@
 // orchestrator.runCard (async, non-blocking).
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { conflicts } from './leases.mjs'
-import { canonPath } from './fsx.mjs'
-import { runCard, orphanedRun, unsettledRun, driverAlive } from './orchestrator.mjs'
+import { canonPath, withFileLock } from './fsx.mjs'
+import { carryOnSettled, runCard, orphanedRun, unsettledRun, driverAlive } from './orchestrator.mjs'
 import { listCards, ledgerAppend, ledgerLog, sleep } from './store.mjs'
 import { readSession, isActive } from './sessions.mjs'
 import { pidfile, schedulerStatus, MAX_CONCURRENT } from './scheduler-status.mjs'
@@ -50,27 +50,27 @@ export function pickRunnable(cards, { max = MAX_CONCURRENT, landing = new Set() 
 // card, but a card queued by hand (Run), by a rerun, or by an older board must
 // not start a headless agent in a working tree an interactive one is still
 // writing to. The record is the same one the board reads to know a terminal
-// ended.
+// ended. The same goes for a terminal a person took the card over with.
 export function heldByLiveTerminal(card) {
-  const from = card?.lineage?.from
-  if (!from || !card.worktree_adopted) return null
-  try {
-    const s = readSession(from)
-    return s && isActive(s) ? from : null
-  } catch { return null }
+  const at = [...(card?.worktree_adopted && card.lineage?.from ? [card.lineage.from] : []), ...Object.keys(card?.terminals ?? {})]
+  return at.find((id) => { try { return isActive(readSession(id)) } catch { return false } }) ?? null
 }
 
-export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor = { type: 'leg' } } = {}) {
+// `only` narrows which cards this scheduler may drive (`leg project resume`);
+// every card still counts for the cap and the leases.
+export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor = { type: 'leg' }, only = () => true } = {}) {
   const state = { blockedKeys: new Map(), inflight: new Map(), stopped: false, ticks: 0 }
 
   async function tick() {
     state.ticks += 1
-    const cards = listCards()
+    let cards = listCards()
+    // now and then, because it reads the runs of every card that waits
+    if (state.ticks % 10 === 1 && cards.filter((c) => c.status === 'paused' && only(c) && carryOnSettled(c, actor)).length) cards = listCards()
     const landing = landingRepos(cards)
     const picked = pickRunnable(cards, { max, landing })
     const start = []
-    const blocked = [...picked.blocked]
-    for (const c of picked.start) {
+    const blocked = picked.blocked.filter((b) => only(b.card))
+    for (const c of picked.start.filter(only)) {
       const terminal = heldByLiveTerminal(c)
       if (terminal) blocked.push({ card: c, conflicts: [], reason: `terminal ${terminal} is still running in this card's checkout` })
       else start.push(c)
@@ -89,7 +89,7 @@ export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor
     // test or land station left mid-way runs again, and a card that crashed
     // between `start` and its launch gets its leg. A card a live `card run`
     // is driving (its driver.lock names a live pid) is left to that process.
-    const reattach = cards.filter((c) => ACTIVE.includes(c.status) && !state.inflight.has(c.card_id) && !driverAlive(c.card_id)
+    const reattach = cards.filter((c) => only(c) && ACTIVE.includes(c.status) && !state.inflight.has(c.card_id) && !driverAlive(c.card_id)
       && (c.status === 'handing_off' || stationKind(c) !== 'agent' || !unsettledRun(c.card_id) || orphanedRun(c.card_id)))
     for (const c of [...start, ...reattach]) {
       if (state.inflight.has(c.card_id)) continue
@@ -102,19 +102,19 @@ export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor
     return { started: start.map((c) => c.card_id), reattached: reattach.map((c) => c.card_id), blocked: blocked.map((b) => b.card.card_id), inflight: [...state.inflight.keys()] }
   }
 
-  async function run({ ticks = Infinity } = {}) {
-    // one scheduler per home: the pidfile is created atomically, and a live
-    // holder (the board's in-process scheduler, or a CLI one) wins
-    try { writeFileSync(pidfile(), String(process.pid), { flag: 'wx' }) } catch (err) {
-      if (err.code !== 'EEXIST') throw err
+  async function run({ ticks = Infinity, until = () => false } = {}) {
+    // one scheduler per home: a live holder (the board's in-process scheduler,
+    // or a CLI one) wins, and two that both find a dead one take turns here
+    withFileLock(`${pidfile()}.guard`, () => {
       const st = schedulerStatus()
       if (st.running && st.pid !== process.pid) throw new Error(`scheduler already running (pid ${st.pid})`)
       writeFileSync(pidfile(), String(process.pid))
-    }
+    }, { mustHold: true })
     ledgerLog({ actor, type: 'scheduler_started', summary: `scheduler started (max ${max}, pid ${process.pid})` })
     try {
       for (let i = 0; i < ticks && !state.stopped; i++) {
         await tick()
+        if (until(state)) break
         if (i + 1 < ticks && !state.stopped) await sleep(intervalMs)
       }
       await Promise.allSettled([...state.inflight.values()])

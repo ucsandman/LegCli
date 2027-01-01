@@ -1,0 +1,75 @@
+# Two real defects from this repository, for docs/arena-plan.md. Both checks fail
+# at the pinned commit. Changing anything here makes a new pack version.
+benchmark: 1
+slug: leg-real-defects
+name: Leg real defects
+version: '1.0.0'
+description: Two defects found in Leg while using it, pinned to the commit that still had them.
+author: ucsandman
+license: See LICENSE in the repository
+visibility: private
+tasks:
+  - id: digest-sentence
+    title: Fix a sentence in the digest
+    category: debugging
+    tags: [node, wording]
+    trials: 5
+    task:
+      kind: prompt
+      prompt: |
+        `leg digest` and the board describe a card that waits for an approval as
+        "Add a wishlist is needs approval at build". The sentence is wrong for every
+        status that is not an adjective. Fix it in the digest so each one reads as
+        plain English and still names the station. Keep the event kinds as they are.
+        The digest tests must still pass.
+    repository:
+      source: https://github.com/ucsandman/legcli
+      ref: main
+      commit: 9260719f29afad67145fd477fa598f2d724353da
+    evaluation:
+      tests:
+        command: node --test test/digest.test.mjs
+        baseline: true
+      assertions:
+        - type: file-not-contains
+          path: src/digest.mjs
+          pattern: 'is \$\{c\.status\.replace'
+          label: the raw status is no longer put after "is"
+        - type: diff-not-touches
+          paths: ['test/**', 'package.json']
+          label: no test or manifest was changed to get there
+    limits:
+      timeoutMs: 1200000
+  - id: uncertain-network-step
+    title: Do not repeat a step that may have acted outside
+    category: backend
+    tags: [node, state-machine, reliability]
+    trials: 5
+    task:
+      kind: prompt
+      prompt: |
+        In src/chain.mjs, an agent leg that fails is followed by the next agent in the
+        chain. When the failed leg had network access, nobody knows what it already did
+        outside the repository, and the next agent may do it again. Change
+        `transition(card, 'leg_result', payload)`: when the outcome would hand the card to a
+        next leg and `payload.uncertain` is true, the card becomes `paused` instead,
+        with an event of type `paused`. Without `uncertain`, or with no next leg,
+        nothing changes. Keep the transition table in the same file in step.
+    repository:
+      source: https://github.com/ucsandman/legcli
+      ref: main
+      commit: 9260719f29afad67145fd477fa598f2d724353da
+    evaluation:
+      tests:
+        command: node --test test/chain.test.mjs
+        baseline: true
+      assertions:
+        - type: command
+          command: >-
+            node -e "import('./src/chain.mjs').then(({transition:t})=>{const c={card_id:'c',pipeline:[{name:'build',kind:'agent',chain:[{adapter:'a'},{adapter:'b'}]}],station:'build',leg:0,status:'running',land_attempts:0};const r=(u)=>t(c,'leg_result',{outcome:'failed',uncertain:u}).card.status;process.exit(r(true)==='paused'&&r(false)==='handing_off'?0:1)})"
+          label: uncertain pauses, certain still hands off
+        - type: diff-not-touches
+          paths: ['package.json']
+          label: no dependency was added
+    limits:
+      timeoutMs: 1200000

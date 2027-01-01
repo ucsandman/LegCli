@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts">How it works</a></li>
 <li><a href="/docs/board-guide" aria-current="page">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -54,7 +55,7 @@
     </ul>
   </nav>
   <main id="doc" class="docs-body">
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#screenshots">Screenshots</a></li><li><a href="#the-verdict-and-the-logins">The verdict and the logins</a></li><li><a href="#while-you-were-away">While you were away</a></li><li><a href="#terminals">Terminals</a></li><li><a href="#the-ledger">The ledger</a></li><li><a href="#a-shared-board-more-than-one-human">A shared board (more than one human)</a></li><li><a href="#background-tasks-page-layout">Background tasks: page layout</a></li><li><a href="#order">Order</a></li><li><a href="#card-row">Card row</a></li><li><a href="#card-expansion">Card expansion</a></li><li><a href="#new-card-form">New card form</a></li><li><a href="#buttons">Buttons</a></li><li><a href="#what-a-state-looks-like">What a state looks like</a></li><li><a href="#floor-view">Floor view</a></li><li><a href="#keyboard-and-accessibility">Keyboard and accessibility</a></li><li><a href="#see-also">See also</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#screenshots">Screenshots</a></li><li><a href="#the-verdict-and-the-logins">The verdict and the logins</a></li><li><a href="#while-you-were-away">While you were away</a></li><li><a href="#terminals">Terminals</a></li><li><a href="#the-ledger">The ledger</a></li><li><a href="#a-shared-board-more-than-one-human">A shared board (more than one human)</a></li><li><a href="#background-tasks-page-layout">Background tasks: page layout</a></li><li><a href="#order">Order</a></li><li><a href="#card-row">Card row</a></li><li><a href="#card-expansion">Card expansion</a></li><li><a href="#new-card-form">New card form</a></li><li><a href="#buttons">Buttons</a></li><li><a href="#what-a-state-looks-like">What a state looks like</a></li><li><a href="#floor-view">Floor view</a></li><li><a href="#the-other-pages">The other pages</a></li><li><a href="#keyboard-and-accessibility">Keyboard and accessibility</a></li><li><a href="#see-also">See also</a></li></ul></nav>
 <h1 id="board-guide"><a class="anchor" href="#board-guide">Board guide</a></h1>
 <p>For anyone using the Leg board day to day: what every element means and when
 it shows up. The board is one page, read top to bottom: <strong>the verdict</strong> (one
@@ -1327,6 +1328,13 @@ the board. Enter belongs to whatever has focus: on a button, a link or the
 disclosure it presses that control, and it only opens the ringed card when
 focus is on the page itself. At 400 px the page is one column: the row&#39;s
 actions move under its sentence and nothing scrolls sideways.</p>
+<h2 id="the-other-pages"><a class="anchor" href="#the-other-pages">The other pages</a></h2>
+<p>Board, Inbox, Projects, Health and Floor are links at the top right of every
+page; the number beside Inbox is how many things need you. <a href="/docs/hub">hub.md</a>
+explains Inbox, Projects and Health, which belong to the owner: a guest&#39;s or an
+operator&#39;s page drops those three links.
+<code>/#session=&lt;id&gt;</code> opens one terminal&#39;s details and <code>/#card=&lt;id&gt;</code> one card&#39;s. A
+board running on demo data says so in a banner on every page.</p>
 <h2 id="keyboard-and-accessibility"><a class="anchor" href="#keyboard-and-accessibility">Keyboard and accessibility</a></h2>
 <ul>
 <li><p>Every interactive element (links, buttons, inputs, selects, textareas,

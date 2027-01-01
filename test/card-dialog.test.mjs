@@ -20,7 +20,7 @@ const DIALOG_IDS = [
   'new-card-dialog', 'new-card-form', 'new-card-error', 'nc-repo', 'nc-repo-known', 'nc-task',
   'nc-test-adapter', 'nc-fallback-summary', 'nc-pipeline', 'nc-custom-pipeline', 'nc-chain-rows',
   'nc-add-row', 'nc-save-ladder', 'nc-leases', 'nc-trunk', 'nc-land-mode', 'nc-test-command',
-  'nc-title', 'nc-queue', 'nc-cancel',
+  'nc-title', 'nc-queue', 'nc-cancel', 'nc-stays',
 ]
 
 function fakeNode() {
@@ -339,6 +339,51 @@ test('the ladder is never saved with a scripted test adapter on it', async () =>
   ui.saveLadder.checked = true
   await board.submitNewCard({ preventDefault() {} })
   assert.equal(sent.some((s) => s.path === '/api/settings'), false, 'a fake adapter was sent as a rung')
+})
+
+// ---- what stays on this machine ------------------------------------------------
+async function dialog(stays_here, fetchImpl) {
+  const board = load(['openNewCardDialog', 'submitNewCard', 'newCardDialogEls', 'initNewCardDialog', 'state'], fetchImpl)
+  Object.assign(board.state, { adapters: ADAPTERS, models: CATALOG, sessions: SESSIONS, preferences: { handoff_ladder: [], may_spend: false, stays_here } })
+  board.initNewCardDialog()
+  await board.openNewCardDialog()
+  const ui = board.newCardDialogEls()
+  ui.task.value = 'Do the thing'
+  return { ui, submit: () => board.submitNewCard({ preventDefault() {} }) }
+}
+
+test('the box for what stays here shows what was said about this project, and follows the path', async () => {
+  const { ui } = await dialog(['C:\\Work\\App'], capture().fetchImpl)
+  for (const [path, on] of [['C:\\Work\\App', true], ['c:/work/app/', true], ['C:\\Work\\App2', false], ['/Work/App', false], ['', false]]) {
+    ui.repo.value = path
+    ui.repo.listeners.input()
+    assert.equal(ui.stays.checked, on, path)
+  }
+})
+
+test('the answer is saved before the card that relies on it, and only when it changed', async () => {
+  for (const [said, now, sends] of [[[], true, true], [['C:\\Work\\App'], false, true], [['C:\\Work\\App'], true, false], [[], false, false]]) {
+    const { sent, fetchImpl } = capture()
+    const { ui, submit } = await dialog(said, fetchImpl)
+    ui.repo.value = 'C:\\Work\\App'
+    ui.repo.listeners.input()
+    ui.stays.checked = now
+    await submit()
+    const at = sent.findIndex((s) => s.path === '/api/settings')
+    assert.equal(at >= 0, sends, JSON.stringify([said, now]))
+    if (sends) assert.deepEqual(sent[at].body, { stays_here: { repo: 'C:\\Work\\App', stays: now } })
+    assert.ok(at < sent.findIndex((s) => s.path === '/api/cards'), 'the card was posted, and after it')
+  }
+})
+
+test('an answer that could not be saved starts no card, and says so', async () => {
+  const { sent, fetchImpl } = capture()
+  const { ui, submit } = await dialog([], async (path, opts) => { if (String(path).endsWith('/api/settings')) throw new Error('the board went away'); return fetchImpl(path, opts) })
+  ui.repo.value = 'C:\\Work\\App'
+  ui.stays.checked = true
+  await submit()
+  assert.equal(sent.some((s) => s.path === '/api/cards'), false)
+  assert.equal(ui.error.hidden, false)
 })
 
 // ---- source and markup ------------------------------------------------------

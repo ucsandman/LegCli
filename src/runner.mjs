@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { writeJsonAtomic, withFileLock } from './fsx.mjs'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { join, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -198,8 +199,10 @@ function legOpts(args) {
     if (!Number.isInteger(opts.maxTurns) || opts.maxTurns < 1) die(2, `invalid --max-turns "${args['max-turns']}"`)
   }
   if (args.resume) opts.resume = args.resume
+  if (args['session-id']) opts.sessionId = args['session-id']
   if (args.model) opts.model = args.model
   if (args.network === '1' || args.network === 'true') opts.network = true
+  if (args.network === '0' || args.network === 'false') opts.network = false
   return opts
 }
 
@@ -208,6 +211,7 @@ function legArgv(opts) {
   if (opts.mode) out.push('--mode', opts.mode)
   if (opts.maxTurns) out.push('--max-turns', String(opts.maxTurns))
   if (opts.resume) out.push('--resume', opts.resume)
+  if (opts.sessionId) out.push('--session-id', opts.sessionId)
   if (opts.model) out.push('--model', opts.model)
   if (opts.network) out.push('--network', '1')
   if (opts.extraEnv) out.push('--env-json', JSON.stringify(opts.extraEnv))
@@ -222,11 +226,14 @@ async function main() {
     const id = need(args, 'card')
     if (!existsSync(join(cardDir(id), 'card.json'))) die(3, `card not found: ${id}`)
     const adapterName = need(args, 'adapter')
-    try { await getAdapter(adapterName) } catch (err) { die(2, err.message) }
+    let adapter
+    try { adapter = await getAdapter(adapterName) } catch (err) { die(2, err.message) }
     const promptFile = need(args, 'prompt-file')
     if (!existsSync(promptFile)) die(2, `prompt file not found: ${promptFile}`)
     const cwd = resolve(args.cwd || process.cwd())
     const opts = legOpts(args)
+    // named before it starts, so its record can be found even if it never reports back
+    if (adapter.takesSessionId && !opts.resume) opts.sessionId = randomUUID()
     mkdirSync(runsDir(id), { recursive: true })
     let last = 0
     for (const n of listRuns(id)) {
@@ -250,9 +257,10 @@ async function main() {
     // second driver or a scheduler tick landing here sees a claimed run, never
     // an empty directory it could launch into.
     const driverPid = args['driver-pid'] ? parseInt(args['driver-pid'], 10) : null
+    const leg = parseInt(args.leg ?? '', 10)
     writeRun(id, n, {
-      card_id: id, run: n, adapter: adapterName, mode: opts.mode ?? null,
-      max_turns: opts.maxTurns ?? null, model: opts.model ?? null, resume: opts.resume ?? null, cwd,
+      card_id: id, run: n, station: args.station ?? null, leg: Number.isInteger(leg) ? leg : null, session_id: opts.sessionId ?? null, adapter: adapterName, mode: opts.mode ?? null,
+      max_turns: opts.maxTurns ?? null, model: opts.model ?? null, resume: opts.resume ?? null, network: Boolean(opts.network), ...(opts.network === false ? { stays_here: true } : {}), cwd,
       status: 'launching', supervisor_pid: null, agent_pid: null,
       driver_pid: Number.isInteger(driverPid) ? driverPid : null,
       started_at: now(), outcome: null,
@@ -383,7 +391,7 @@ async function main() {
         doneMarker, diff, killedByTimer, killedByHuman: current?.kill_requested === true, spawnError: null,
       })
       const final = {
-        exit_code: code, session_id: sessionId, ended_at: now(),
+        exit_code: code, session_id: sessionId ?? current?.session_id ?? null, ended_at: now(),
         outcome: verdict.outcome, signal: verdict.signal, handoff: verdict.handoff, reason: verdict.reason,
         done_marker: doneMarker, diff,
       }

@@ -120,7 +120,7 @@ export function buildDigest({ since = DEFAULT_SINCE, now = Date.now(), sessions 
     else if (t.status === 'lost' && (ms(t.ended_at) ?? 0) >= sinceMs) attention.push({ kind: 'lost', id: t.session_id, short: t.short, agent: t.agent, account: t.account, since: t.ended_at, message: 'the terminal closed or crashed; its bundle is on disk', rank: 4 })
   }
   for (const c of cardRows) {
-    if (['waiting_human', 'needs_approval', 'paused'].includes(c.status)) attention.push({ kind: 'card_' + c.status, id: c.card_id, short: shortId(c.card_id), since: c.updated_at, message: `${c.title} is ${c.status.replace('_', ' ')} at ${c.station}`, rank: 1 })
+    if (['waiting_human', 'needs_approval', 'paused'].includes(c.status)) attention.push({ kind: 'card_' + c.status, id: c.card_id, short: shortId(c.card_id), since: c.updated_at, message: `${c.title} ${{ waiting_human: 'is waiting on you', needs_approval: 'needs your approval', paused: 'is paused' }[c.status]} at ${c.station}`, rank: 1 })
     else if (c.status === 'failed' && (ms(c.updated_at) ?? 0) >= sinceMs) attention.push({ kind: 'card_failed', id: c.card_id, short: shortId(c.card_id), since: c.updated_at, message: `${c.title} failed at ${c.station}${c.last ? ': ' + c.last.summary.slice(0, 120) : ''}`, rank: 3 })
   }
   attention.sort((a, b) => a.rank - b.rank || String(a.since ?? '').localeCompare(String(b.since ?? '')))

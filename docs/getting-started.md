@@ -115,6 +115,8 @@ leg sessions events <id>
 leg sessions handoff <id>  same as the board button
 leg sessions end <id>
 leg sessions rm <id>       forget an ended session
+leg sessions found <id> --happened yes|no --evidence "what you saw"
+                           answer "did it happen?" for a step outside this machine
 leg sessions simulate-limit <id>   drive the real limit path without a real wall (claude, agy)
 leg accounts ls            logins and their 5h/7d usage
 leg open | down | status   the board

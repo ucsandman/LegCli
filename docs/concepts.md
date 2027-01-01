@@ -591,6 +591,91 @@ shared cap: the `test` station's own bounces and the `land` station's
 bounces both increment `land_attempts`, so a card that never goes green
 cannot loop forever.
 
+## What counts as checked
+
+An agent saying it finished is a claim. Leg calls a card **checked** only when
+its `test` or `land` station ran the repository's test command after the agent
+stopped, it passed, and the files are still the ones it ran on. The station
+records the git tree it tested; one changed byte makes a different tree and
+takes the card out of checked, while committing the same content does not.
+
+### Nothing outside is done twice
+
+Work in the checkout can be redone for free. A release, a comment, a payment or
+a message cannot. So before Leg starts an agent on work another one left, it
+reads the record the earlier agent's own client kept of its calls
+(`src/outside.mjs`), and sorts each one:
+
+| call | example | then |
+|------|---------|------|
+| stays here | tests, edits, a request to `localhost` | the next agent starts by itself |
+| only reads | `gh pr view`, `curl` without a body, a web search | the same |
+| safe to repeat | a plain `git push` | the same |
+| changes something outside | `gh pr create`, `npm publish`, a `POST`, a message sent | Leg waits for you |
+| cannot be judged | a script of your own | a card waits for you, unless you said that commands in this project stay on this machine; for a terminal see below |
+
+This holds however the work came back: a usage limit, an early stop, a crash, a
+failed test that sends a card back, and every button.
+
+Leg reads into pipes, blocks, wrappers and the commands git is asked to run. What
+it shows of a command leaves out its data: an address is shown by its host
+alone, because the rest of it can be a key.
+
+Harmless is what has to be known. A command, a verb or a method that is not on
+Leg's lists cannot be judged, and is not taken for local work.
+
+You answer that once for a project: tick "Commands here stay on this machine"
+under More settings when you add a card, or press it on the question in the inbox. Every card of the project that
+waits for that answer then carries on, and later ones do not ask. Untick it to be
+asked again. It covers only what Leg cannot judge: a change it knows, a step with
+`network: true` and a record it cannot read still wait.
+
+`network: false` in a chain entry says the same for one step. Leg then takes your word for the commands it cannot judge. A change it
+does know still waits. It restricts nobody: Codex
+runs without the network unless the entry says `network: true`, and Claude Code,
+Grok and agy are not held back by either. Without the
+setting a script of your own pauses the card when its step has to run again.
+
+**A card** waits as paused when any earlier agent on the step changed something
+outside, finished or not. If the record cannot be read, or a line of it was cut
+off, a step with `network: true` and a step that stopped early both wait. A step in
+plan or read-only mode does not. A card
+also waits while an earlier agent is still alive, so two never work on one step,
+and the answer for the project does not count while the terminal it came from is
+still working.
+
+**A terminal** waits when a change has no recorded result, came back with an
+error, or was left running in the background, and when a command Leg cannot judge
+has no recorded result. One that came back, with an error or without, is named to
+the next agent, which is told to look before it runs that again. A card made
+from a terminal asks about the ones with an error too, because nobody watches it. A change that did finish is listed
+for the next agent as done. If the record cannot be read, the next agent is told
+so and told to ask you, and with auto-approve on, where it would not ask, the
+terminal waits. That stays true at every later hand-off until you have answered.
+A conversation you left with `/clear` or `/new` is read as well.
+
+Waiting means one question in the inbox: look where it would show, write what
+you saw, and press **It happened** or **It did not happen**. Your answer goes to
+the next agent word for word, and the same question is never asked twice. The
+card then carries on by itself, unless you had paused it or a terminal of yours
+is working on it; then it carries on when that terminal ends. In a terminal it is `leg card found <id> --happened yes|no --evidence "…"` or
+`leg sessions found <id> …`.
+
+Two things Leg settles itself, by asking the other side first:
+
+- **A pull request.** After an attempt with no recorded end, Leg asks GitHub for
+  a pull request from that branch. Found: it is used. None: it is opened. No
+  answer: the card waits.
+- **A record sent to DashClaw.** Each carries its own key, so a second delivery
+  returns the first one's row.
+
+If a leg had finished and Leg died before moving the card, its recorded verdict
+is applied and no agent is started.
+
+`leg project show <id>` sorts a project's cards this way from the id alone, and
+`leg project resume <id>` starts only what is safe to start. See
+[hub.md](hub.md#projects).
+
 ## The ledger and actors
 
 `src/ledger.mjs` is the only writer of a card's on-disk state
@@ -623,6 +708,7 @@ stateDiagram-v2
     running --> waiting_human: leg:completed (next is human)
     running --> handing_off: leg:handoff (chain has a next leg)
     running --> failed: leg:handoff (chain exhausted)
+    running --> paused: look_first (an earlier agent may have changed something outside)
     running --> failed: leg:auth_failed
     running --> failed: leg:launch_failed
     running --> killed: leg:killed

@@ -19,7 +19,12 @@ export function normalizeChainEntry(e) {
     if (!Number.isInteger(out.maxTurns) || out.maxTurns < 1) throw new Error(`chain entry ${e.adapter}: maxTurns must be a positive integer`)
   }
   if (e.approve) out.approve = true
-  if (e.network) out.network = true
+  // false is a statement, not the default: whoever wrote it says the step stays
+  // on this machine, and src/outside.mjs takes their word for what it cannot judge
+  if (e.network !== undefined && e.network !== null) {
+    if (typeof e.network !== 'boolean') throw new Error(`chain entry ${e.adapter}: network must be true or false`)
+    out.network = e.network
+  }
   if (e.fakeMode !== undefined) out.fakeMode = String(e.fakeMode)
   for (const k of ['fakeFixture', 'fakeTarget', 'fakeContent']) if (e[k] !== undefined && e[k] !== null) out[k] = String(e[k])
   if (e.model !== undefined && e.model !== null) out.model = String(e.model)

@@ -2,20 +2,37 @@
 // crashed server, the orchestrator re-attaches to the run it left behind),
 // the run is settled, and its verdict is applied to the card. `ops` are the
 // orchestrator's helpers; this module never imports the orchestrator.
+import { keepTerminals, lookFirst, lookHow, lookWhy } from '../outside.mjs'
+
 export async function run({ id, card, station, worktree, actor, ops }) {
-  const { unsettledRun, pidAlive, ledgerAppend, patchRun, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, log } = ops
+  const { unsettledRun, unappliedRun, ledgerUpdate, pidAlive, ledgerAppend, patchRun, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, leave, stillDriving } = ops
   const pending = unsettledRun(id)
   if (pending?.driver_pid && pending.driver_pid !== process.pid && pidAlive(pending.driver_pid)) {
-    log(`card ${id}: run ${pending.run} is driven by pid ${pending.driver_pid}; not attaching`)
+    leave(id, `: run ${pending.run} is driven by pid ${pending.driver_pid}; not attaching`)
     return { card, done: true }
   }
   if (pending) {
     ledgerAppend(id, { type: 'status', station: station.name, leg: card.leg, summary: `re-attached to run ${pending.run} (${pending.status}); no new leg launched` })
     patchRun(id, pending.run, { driver_pid: process.pid })
   }
-  const runRecord = pending ? await waitForRun(id, pending.run) : await runLeg(card, station, worktree)
-  settleRun(id, runRecord)
+  const finished = pending ? null : unappliedRun(id, card, station.chain[card.leg]?.adapter)
+  if (finished) ledgerAppend(id, { type: 'status', station: station.name, leg: card.leg, summary: `run ${finished.run} had already finished (${finished.outcome}) when Leg stopped; its verdict is applied now, no new leg launched` })
+  // Every way a card comes back to an agent ends here: a limit, an early stop, a
+  // crash, a failed test, and each button. So this is where nothing outside is repeated.
+  const first = pending || finished ? [] : lookFirst(card)
+  if (first.length) return { card: step(id, 'look_first', { why: lookWhy(first), how: lookHow(id) }, actor), done: true }
+  const terminals = pending || finished ? null : keepTerminals(card)
+  if (terminals) { ledgerUpdate(id, { patch: { terminals } }); card = readCard(id) }
+  const runRecord = pending ? await waitForRun(id, pending.run) : finished ?? await runLeg(card, station, worktree)
+  // fenced: another process holds this card's claim now, so the verdict is its to apply
+  if (!stillDriving(id)) {
+    leave(id, `: the claim moved to another process; run ${runRecord.run} is left to it`)
+    return { card: readCard(id), done: true }
+  }
   const fresh = readCard(id)
+  // a person acted first, so this verdict is used up without being applied
+  if (fresh.status !== 'running' && runRecord.run) ledgerUpdate(id, { patch: { applied_run: runRecord.run } })
+  settleRun(id, runRecord, card)
   if (fresh.status !== 'running') {
     // A human acted while the leg ran; the machine already moved the card.
     // paused: keep the context for Resume. handing_off: the human asked for
@@ -33,6 +50,7 @@ export async function run({ id, card, station, worktree, actor, ops }) {
     outcome: runRecord.outcome, handoff: runRecord.handoff, signal: runRecord.signal,
     adapter: station.chain[before.leg]?.adapter, run: runRecord.run,
   })
+  if (runRecord.run) result.card.applied_run = runRecord.run
   let next = apply(id, before, result, actor)
   if (next.status === 'handing_off') {
     handoffOn(next, station, runRecord, worktree)

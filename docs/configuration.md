@@ -194,6 +194,17 @@ Off unless explicitly enabled; a sync failure never blocks or fails a card
 | `DASHCLAW_URL` | (none) | DashClaw API base URL | `src/sync/dashclaw.mjs` |
 | `DASHCLAW_API_KEY` | (none) | DashClaw API key, sent as `x-api-key` | `src/sync/dashclaw.mjs` |
 
+## Inbox sources and the desktop window
+
+Which systems the inbox reads is saved in `hub.json` under `LEG_HOME` by
+`leg hub connect` or the Health page; see [hub.md](hub.md#connecting-a-system).
+It never holds a key.
+
+| variable | default | meaning | read in |
+|----------|---------|---------|---------|
+| `LEG_HUB_DASHCLAW_KEY` | (none) | API key for the DashClaw named with `leg hub connect dashclaw <url>`, used only to read pending approvals. Separate from `DASHCLAW_API_KEY` above, which is ignored here | `src/hub/adapters/dashclaw.mjs` |
+| `LEG_DESKTOP_BROWSER` | (none) | full path of the Chromium browser `leg desktop` opens, tried before Edge and Chrome | `src/desktop.mjs` |
+
 ## Seller and checkout site
 
 These are for the checkout/key-delivery site and its deployment helpers, not

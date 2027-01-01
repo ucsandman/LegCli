@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts">How it works</a></li>
 <li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -54,7 +55,7 @@
     </ul>
   </nav>
   <main id="doc" class="docs-body">
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#session-statuses">Session statuses</a></li><li><a href="#session-event-types">Session event types</a></li><li><a href="#routing-and-capacity-words">Routing and capacity words</a></li><li><a href="#harness-states-terminal-cards-drawer-leg-harness">Harness states (terminal cards, drawer, leg harness)</a></li><li><a href="#land-states-terminal-cards">Land states (terminal cards)</a></li><li><a href="#share-roles-more-than-one-human">Share roles (more than one human)</a></li><li><a href="#card-statuses">Card statuses</a></li><li><a href="#leg-outcomes">Leg outcomes</a></li><li><a href="#station-kinds">Station kinds</a></li><li><a href="#event-types">Event types</a></li><li><a href="#actor-types">Actor types</a></li><li><a href="#human-actions-and-board-buttons">Human actions and board buttons</a></li><li><a href="#bounce-reasons-land-station">Bounce reasons (land station)</a></li><li><a href="#cross-check-against-visible-strings">Cross-check against visible strings</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li><a href="#session-statuses">Session statuses</a></li><li><a href="#session-event-types">Session event types</a></li><li><a href="#routing-and-capacity-words">Routing and capacity words</a></li><li><a href="#harness-states-terminal-cards-drawer-leg-harness">Harness states (terminal cards, drawer, leg harness)</a></li><li><a href="#land-states-terminal-cards">Land states (terminal cards)</a></li><li><a href="#share-roles-more-than-one-human">Share roles (more than one human)</a></li><li><a href="#card-statuses">Card statuses</a></li><li><a href="#leg-outcomes">Leg outcomes</a></li><li><a href="#station-kinds">Station kinds</a></li><li><a href="#event-types">Event types</a></li><li><a href="#card-standings-leg-project-show-projects-page">Card standings (leg project show, Projects page)</a></li><li><a href="#inbox-statuses">Inbox statuses</a></li><li><a href="#actor-types">Actor types</a></li><li><a href="#human-actions-and-board-buttons">Human actions and board buttons</a></li><li><a href="#bounce-reasons-land-station">Bounce reasons (land station)</a></li><li><a href="#cross-check-against-visible-strings">Cross-check against visible strings</a></li></ul></nav>
 <h1 id="vocabulary"><a class="anchor" href="#vocabulary">Vocabulary</a></h1>
 <p>One page of the words Leg uses for state, events and actions, pulled
 straight from the source (not invented). Each table lists the exact
@@ -109,9 +110,9 @@ table in <a href="/docs/cli-contracts#the-terminal-lifecycle">cli-contracts.md</
 </tr>
 <tr>
 <td><code>waiting</code></td>
-<td>waiting for reset</td>
+<td>waiting for reset, or waiting on you</td>
 <td>yes</td>
-<td>every option is walled; the terminal counts down to the first reset (<code>session.waiting</code>) and then starts that agent from the bundle</td>
+<td>every option is walled and the terminal counts down to the first reset, or a step outside has no confirmed result and it waits for you to say what is there (<code>session.waiting.type</code>: <code>reset</code> or <code>outside</code>); then the next agent starts from the bundle</td>
 </tr>
 <tr>
 <td><code>handed_off</code></td>
@@ -663,7 +664,7 @@ across <code>src/chain.mjs</code>, <code>src/orchestrator.mjs</code>, <code>src/
 </tr>
 <tr>
 <td><code>paused</code></td>
-<td>a human clicked Pause</td>
+<td>a human clicked Pause, or starting the next agent could repeat something outside this machine (&quot;before repeating <station>: …&quot;)</td>
 </tr>
 <tr>
 <td><code>resumed</code></td>
@@ -698,6 +699,59 @@ across <code>src/chain.mjs</code>, <code>src/orchestrator.mjs</code>, <code>src/
 <td>the strict harness policy refused the adapter; the leg fails as <code>launch_failed</code> and does not advance</td>
 </tr>
 </tbody></table>
+<h2 id="card-standings-leg-project-show-projects-page"><a class="anchor" href="#card-standings-leg-project-show-projects-page">Card standings (<code>leg project show</code>, Projects page)</a></h2>
+<p>Source: <code>src/project.mjs</code> <code>STATES</code>. Where a card stands for someone picking the
+project up, which is not the same as its status.</p>
+<table>
+<thead>
+<tr>
+<th>standing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>verified</code></td>
+<td>Leg ran the check after the agent stopped, it passed, and the files are the ones it ran on</td>
+</tr>
+<tr>
+<td><code>unverified</code></td>
+<td>finished by its own account, or the files changed after the check</td>
+</tr>
+<tr>
+<td><code>running</code></td>
+<td>a live driver holds it</td>
+</tr>
+<tr>
+<td><code>claimable</code></td>
+<td><code>leg project resume</code> may start it</td>
+</tr>
+<tr>
+<td><code>approval</code></td>
+<td>waits for a person</td>
+</tr>
+<tr>
+<td><code>paused</code></td>
+<td>paused by a person</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>failed, and only a person reruns it</td>
+</tr>
+<tr>
+<td><code>uncertain</code></td>
+<td>cut off during a step with an outside effect; look before doing anything</td>
+</tr>
+<tr>
+<td><code>cancelled</code></td>
+<td>killed</td>
+</tr>
+</tbody></table>
+<h2 id="inbox-statuses"><a class="anchor" href="#inbox-statuses">Inbox statuses</a></h2>
+<p>Source: <code>src/hub/contract.mjs</code> <code>STATUS_LABELS</code>: <code>requested</code>, <code>waiting</code>,
+<code>approved</code>, <code>running</code>, <code>blocked</code>, <code>conflict</code>, <code>claimed</code>, <code>completed</code>,
+<code>verified</code>, <code>failed</code>, <code>denied</code>, <code>expired</code>, <code>cancelled</code>, <code>lost</code>, <code>unreadable</code>.
+<code>claimed</code> is a completion whose own evidence does not hold. Sources are <code>ok</code>,
+<code>stale</code>, <code>unavailable</code> or <code>unconfigured</code>. See <a href="/docs/hub#inbox">hub.md</a>.</p>
 <h2 id="actor-types"><a class="anchor" href="#actor-types">Actor types</a></h2>
 <p>Source: <code>src/ledger.mjs</code> (<code>parseActor</code>/<code>actorKey</code>).</p>
 <table>
@@ -825,7 +879,7 @@ README&#39;s drawer description.</li>
 &quot;Station kinds&quot; list both use <code>agent</code>/<code>human</code>/<code>test</code>/<code>land</code>.</li>
 <li>CLI human-action verbs in <code>bin/leg.mjs</code> (<code>pause</code>, <code>resume</code>, <code>kill</code>,
 <code>approve</code>, <code>handoff-now</code>, <code>rerun</code>, <code>reassign</code>) are the same 7 words as
-<code>HUMAN_ACTIONS</code>, spelled with hyphens instead of underscores on the CLI
+<code>HUMAN_ACTIONS</code> (<code>found</code> is not one: it records an answer and moves nothing), spelled with hyphens instead of underscores on the CLI
 surface (<code>handoff-now</code> vs <code>handoff_now</code>), a deliberate, consistent
 per-surface convention, not a mismatch.</li>
 <li>One mismatch found: the bounce chip splits on the first colon <strong>or</strong>

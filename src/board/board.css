@@ -201,9 +201,6 @@ code { font-family: var(--mono); font-size: 0.94em; }
 /* connection and scheduler are one status cluster, read as one phrase */
 .masthead-status { display: inline-flex; align-items: center; gap: 10px; color: var(--text-3); }
 .masthead-status .sched-status:not(:empty)::before { content: ""; display: inline-block; width: 3px; height: 3px; border-radius: 999px; background: var(--line-strong); margin: 0 10px 3px 0; vertical-align: middle; }
-/* the other page is a control, in the same clothes as every other quiet control */
-.floor-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--control-edge); border-radius: var(--r-control); background: var(--e3); color: var(--text); font-weight: var(--w-head); text-decoration: none; transition: background-color 150ms var(--ease), border-color 150ms var(--ease); }
-.floor-link:hover { background: var(--e4); border-color: #7D828A; color: var(--text); }
 
 .sse-status { display: inline-flex; align-items: center; gap: 8px; flex-direction: row-reverse; }
 .sse-word { color: var(--text-3); }
@@ -971,3 +968,69 @@ input[type="number"] { font: inherit; font-size: var(--t-0); color: var(--text);
   .digest.is-quiet #digest-hide { margin-left: 0; }
 }
 /* ---- end of the digest block ------------------------------------------- */
+
+/* ---- the pages and their nav (nav.js, hub.html, hub.js) ------------------ */
+/* Five plain links. The page you are on is the one in full white with a rule
+   under it; the accent stays on the action to take, so a count is a number
+   beside a word and not a badge. */
+.nav { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-inline: -10px; }
+.nav-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border-radius: var(--r-control); color: var(--text-2); font-size: var(--t-0); font-weight: var(--w-head); text-decoration: none; }
+.nav-link:hover { background: var(--e3); color: var(--text); }
+.nav-link[aria-current] { position: relative; color: var(--text); }
+.nav-link[aria-current]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 5px; height: 2px; background: currentColor; }
+.nav-count { color: var(--warn-text); font-variant-numeric: tabular-nums; }
+
+.demo-banner { background: var(--warn); color: var(--e0); font-size: var(--t-0); font-weight: var(--w-head); padding: 10px clamp(20px, 4vw, 40px); text-align: center; }
+
+.verdict--page { padding-block: 24px 8px; }
+.verdict--page a { color: var(--text); }
+.hub-notes { margin-top: 20px; }
+#hub-capacity { margin-top: 20px; }
+
+/* one thing per row: what state it is in, what it is, when. Three columns that
+   line up down the page, one column on a phone */
+.hub-list { display: grid; grid-template-columns: minmax(0, 176px) minmax(0, 1fr) max-content; column-gap: 24px; }
+.hub-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 18px 0; }
+.hub-row + .hub-row { border-top: 1px solid var(--line); }
+.hub-status { display: flex; align-items: baseline; gap: 9px; font-size: var(--t-0); font-weight: var(--w-head); color: var(--text-2); }
+.hub-status .mark, .hub-status .dot { position: relative; top: -1px; }
+.hub-body { min-width: 0; display: grid; gap: 5px; justify-items: start; }
+.hub-title { font-weight: var(--w-head); color: var(--text); overflow-wrap: anywhere; max-width: 68ch; }
+.hub-meta, .hub-when { font-size: var(--t-0); color: var(--text-3); overflow-wrap: anywhere; }
+.hub-meta a { color: var(--text-2); }
+.hub-when { white-space: nowrap; text-align: right; }
+.hub-detail { font-size: var(--t-0); color: var(--text-2); max-width: 68ch; overflow-wrap: anywhere; }
+.hub-problem { font-size: var(--t-0); color: var(--warn-text); max-width: 68ch; overflow-wrap: anywhere; }
+.hub-region > .hub-problem, .hub-region > .hub-detail { margin-bottom: 6px; }
+.hub-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; }
+.hub-actions a.btn { text-decoration: none; }
+
+.hub-more { margin-top: 5px; font-size: var(--t-0); min-width: 0; max-width: 100%; }
+.hub-more summary { cursor: pointer; color: var(--text-2); min-height: 28px; display: inline-flex; align-items: center; gap: 7px; list-style: none; }
+.hub-more summary::-webkit-details-marker { display: none; }
+.hub-more summary::before { content: ""; width: 6px; height: 6px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); transform: rotate(-45deg); }
+.hub-more[open] summary::before { transform: rotate(45deg); }
+.hub-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 20px; padding-top: 6px; font-size: var(--t-0); }
+.hub-facts dt { color: var(--text-3); }
+.hub-facts dd { color: var(--text-2); overflow-wrap: anywhere; }
+.hub-facts--wide { gap: 12px 24px; }
+.hub-facts--wide .mark { display: inline-block; margin-right: 9px; }
+.hub-by { display: block; color: var(--text-3); }
+.hub-paths { display: grid; gap: 10px; padding-top: 8px; }
+.hub-paths li { display: grid; gap: 1px; color: var(--text-3); overflow-wrap: anywhere; }
+.hub-paths code { color: var(--text-2); }
+.hub-form { width: 100%; max-width: 520px; font-size: var(--t-0); margin-top: 6px; }
+.hub-form label { color: var(--text-2); }
+.hub-form input { flex: 1 1 220px; min-width: 0; min-height: 36px; padding: 0 12px; border: 1px solid var(--control-edge); border-radius: var(--r-control); background: var(--e1); color: var(--text); font: inherit; }
+
+@media (max-width: 760px) {
+  .masthead { padding-block: 16px 12px; }
+  .hub-list { display: block; }
+  .hub-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  .hub-when { order: 1; margin-left: auto; }
+  .hub-body { order: 2; flex: 1 0 100%; }
+  .hub-form input { flex-basis: 100%; }
+  .hub-facts--wide { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .hub-facts--wide dd { margin-bottom: 12px; }
+}
+/* ---- end of the pages block --------------------------------------------- */

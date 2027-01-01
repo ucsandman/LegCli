@@ -4,7 +4,8 @@
 // fails with EPERM/EBUSY for a moment. Retry briefly, then fall back to a
 // direct write rather than lose the record (the supervisor's final run.json
 // once went missing this way and the orchestrator read a stale 'running').
-import { writeFileSync, renameSync, unlinkSync, existsSync, realpathSync, openSync, closeSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync, realpathSync, openSync, closeSync, statSync } from 'node:fs'
 import { resolve, dirname, basename, join } from 'node:path'
 
 // Canonical form for comparing paths: symlinks resolved and, on Windows, 8.3
@@ -32,7 +33,21 @@ export function realPath(p) {
   return rest.length ? join(out, ...rest) : out
 }
 
-const sleepSync = (ms) => { const t = Date.now() + ms; while (Date.now() < t) { /* spin */ } }
+// A JSON file → what it holds, null when there is none, or { unread: why } when
+// it is there and cannot be read. Somebody writing it is over in a moment, so it
+// is tried again first. Whoever decides on it must not take the last for the
+// second: "no record" and "a record I cannot read" are opposite answers.
+export function readJsonOr(file, { tries = 5 } = {}) {
+  for (let i = 1; ; i++) {
+    try { return JSON.parse(readFileSync(file, 'utf8')) } catch (err) {
+      if (err.code === 'ENOENT') return null
+      if (i >= tries) return { unread: err instanceof SyntaxError ? 'broken' : err.code ?? 'error' }
+      sleepSync(20)
+    }
+  }
+}
+
+export const sleepSync = (ms) => { const t = Date.now() + ms; while (Date.now() < t) { /* spin */ } }
 
 // Cross-process advisory lock around a read-modify-write of a shared JSON file.
 // `openSync(..., 'wx')` is atomic-create, so only one process (a hook, a tap, a
@@ -56,6 +71,10 @@ export function withFileLock(lockPath, fn, { retries = 60, waitMs = 20, staleMs 
   if (fd === null && mustHold) throw new Error(`could not take ${lockPath} within ${Math.round(retries * waitMs / 1000)} s; another Leg process holds it`)
   try { return fn() } finally { if (fd !== null) { try { closeSync(fd) } catch {} try { unlinkSync(lockPath) } catch {} } }
 }
+
+// One short name for exactly this content: two readers of the same file agree,
+// and any write in between makes a different one.
+export const contentHash = (obj) => createHash('sha256').update(JSON.stringify(obj)).digest('hex')
 
 export function writeJsonAtomic(file, obj) {
   const text = JSON.stringify(obj, null, 2) + '\n'

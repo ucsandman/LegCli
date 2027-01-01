@@ -41,6 +41,7 @@
 <li><a href="/docs/getting-started">Install</a></li>
 <li><a href="/docs/concepts">How it works</a></li>
 <li><a href="/docs/board-guide">The board</a></li>
+<li><a href="/docs/hub">Inbox and projects</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/harness">Harness</a></li>
 <li><a href="/docs/history">History</a></li>
@@ -515,6 +516,17 @@ finished ones collapse into a ledger line beside these counts.</li>
 </ul>
 <p>The board reads <code>~/.leg/sessions/*/session.json</code> over server-sent events; a
 session whose runner process is gone is marked <code>lost</code>, never shown as live.</p>
+<h3 id="inbox-projects-health-and-a-window-of-its-own"><a class="anchor" href="#inbox-projects-health-and-a-window-of-its-own">Inbox, projects, health, and a window of its own</a></h3>
+<p>Three more pages sit beside the board. <strong>Inbox</strong> is one list of what needs you:
+your terminals and cards, and, if you connect them, pending DashClaw approvals
+and handoffs between agents. It keeps &quot;the agent says it is done&quot; apart from
+&quot;Leg ran the tests and they passed&quot;. <strong>Projects</strong> shows the terminals, cards,
+worktrees and overlaps per checkout. <strong>Health</strong> shows whether the systems you
+connected are answering. Leg only reads them.</p>
+<p><code>leg desktop</code> opens the same board in its own window, with the Edge or Chrome
+you already have. To look around on demo data first:
+<code>node scripts/demo-lifecycle.mjs --window</code>. The <a href="/docs/hub">guide</a> has the
+rest, with the known gaps.</p>
 <h2 id="every-conversation-on-this-machine"><a class="anchor" href="#every-conversation-on-this-machine">Every conversation on this machine</a></h2>
 <p>Claude Code, Codex, Grok, Antigravity and Copilot each keep their history in
 their own place. <code>leg history</code> is one list over all of them, whether or not
@@ -650,6 +662,9 @@ leg share                            who is on the board (off by default; Team p
 leg share on [--bind tailscale|lan|&lt;addr&gt;] [--port N] [--tls-cert &lt;f&gt; --tls-key &lt;f&gt;] | off
 leg share add|rotate|rm &lt;name&gt; [--role owner|operator|guest]   one link per human, printed once
 leg open | down | status             the board
+leg desktop [inbox|projects|health|floor]   the board in a window of its own (Edge or Chrome)
+leg hub [status] | connect &lt;source&gt; &lt;url or folder&gt; | disconnect &lt;source&gt;   systems the inbox reads
+leg project ls | show &lt;id&gt; [--json] | resume &lt;id&gt; [--max N]   pick a project up from its id
 leg uninstall [--yes]
 </code></pre>
 <p>Environment, all optional: <code>LEG_HOME</code> (default <code>~/.leg</code>), <code>LEG_PORT</code>
@@ -768,6 +783,10 @@ than Node; run <code>npx --yes npm@latest install</code> once.</li>
 <td>every word, number and button on the board explained</td>
 </tr>
 <tr>
+<td><a href="/docs/hub">Inbox, projects, health</a></td>
+<td>one list across your agents&#39; systems, the desktop window, connecting a system, known gaps</td>
+</tr>
+<tr>
 <td><a href="/docs/configuration">Configuration</a></td>
 <td>environment variables and options</td>
 </tr>
@@ -790,6 +809,10 @@ than Node; run <code>npx --yes npm@latest install</code> once.</li>
 <tr>
 <td><a href="/docs/faq">FAQ</a></td>
 <td>a question the others did not answer</td>
+</tr>
+<tr>
+<td><a href="https://www.npmjs.com/package/@ucsandman/legcli">Arena plan</a></td>
+<td>how Leg would be compared with plain agents, and what is not tested yet</td>
 </tr>
 <tr>
 <td><a href="https://www.npmjs.com/package/@ucsandman/legcli">Demo</a> and <a href="/docs/real-run">real run</a></td>

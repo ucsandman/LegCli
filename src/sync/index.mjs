@@ -42,7 +42,7 @@ export async function notify({ kind, ev, card, home, env = process.env, report =
       const r = await record(cfg, ev, card)
       results.dashclaw = r
       if (!r.ok) {
-        if (ev.card_id) appendFileSync(join(home, 'cards', ev.card_id, 'unsynced.jsonl'), JSON.stringify({ op: 'record', ev, card: card ? { repo: card.repo, task: card.task } : null }) + '\n')
+        if (ev.card_id) appendFileSync(join(home, 'cards', ev.card_id, 'unsynced.jsonl'), JSON.stringify({ op: 'record', keyed: true, ev, card: card ? { repo: card.repo, task: card.task } : null }) + '\n')
         if (!throttled(home, 'dashclaw')) report(`[sync:dashclaw] failed (${r.status}): ${String(r.text).slice(0, 120)}; buffered`)
       }
     } catch (err) {

@@ -19,6 +19,7 @@ export async function landCard(card, worktree) {
   const warn = (msg) => ledgerAppend(card.card_id, { type: 'land_warning', station: card.station, leg: 0, summary: msg })
   if (card.land_mode === 'pr') {
     const r = openPr({ card: { ...card, worktree }, runDir: join(cardDir(card.card_id), 'land') })
+    if (r.uncertain) return { landed: false, pr: true, url: null, summary: `a pull request may already be open: ${r.error}. Leg will not open another until it can see. Approve if it is there; Kill, then Rerun, and Leg looks again first` }
     if (!r.ok) return { landed: false, bounced: false, pr: false, reason: `pr mode: ${r.error}` }
     return { landed: false, pr: true, url: r.url, summary: `pull request opened: ${r.url ?? '(no url)'}`, argv: r.argv }
   }

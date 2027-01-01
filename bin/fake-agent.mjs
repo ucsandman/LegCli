@@ -3,6 +3,8 @@
 // in the process cwd (the card's worktree). FAKE_MODE selects behaviour:
 //   success      write the target file and .leg/DONE, print a result JSON, exit 0
 //   incomplete   write the target file but no DONE marker, exit 0
+//   calls        print codex-shaped tool calls, then act as another mode:
+//                FAKE_CONTENT is {"items":[…],"then":"limit"}
 //   limit        print the recorded limit text (FAKE_LIMIT_FIXTURE, default
 //                claude-session-limit) to the fixture's stream, exit with its code
 //   stall        never finish (10 min), so the supervisor's timers fire
@@ -24,7 +26,7 @@ import { spawnSync } from 'node:child_process'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const mode = process.env.FAKE_MODE || 'success'
+let mode = process.env.FAKE_MODE || 'success'
 const target = process.env.FAKE_TARGET || 'hello-fake.txt'
 const delay = parseInt(process.env.FAKE_DELAY_MS || '0', 10)
 const cwd = process.cwd()
@@ -64,6 +66,12 @@ function writeDone(line) {
 
 const prompt = process.stdin.isTTY ? '' : await readStdin()
 if (delay > 0) await sleep(delay)
+if (mode === 'calls') {
+  const { items, then } = JSON.parse(process.env.FAKE_CONTENT)
+  out({ type: 'thread.started', thread_id: 'sess-fake' })
+  items.forEach((item, i) => out({ type: 'item.completed', item: { id: `item_${i}`, ...item } }))
+  mode = then
+}
 
 if (mode === 'success') {
   writeTarget()
