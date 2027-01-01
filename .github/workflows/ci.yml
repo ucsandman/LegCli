@@ -30,7 +30,8 @@ jobs:
       - name: Fake supervisor and concurrent drivers
         if: ${{ !cancelled() }}
         timeout-minutes: 2
-        run: node --test --test-name-pattern="^supervise: fast finish|^a second driver arriving" test/runner.test.mjs test/core-orchestrator.test.mjs
+        run: |
+          node --test --test-name-pattern="^supervise: fast finish|^a second driver arriving" test/runner.test.mjs test/core-orchestrator.test.mjs
       - name: Preserved recovery fixtures
         if: ${{ !cancelled() }}
         run: node --test test/recovery-ownership.test.mjs
