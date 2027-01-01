@@ -8,8 +8,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import http from 'node:http'
+import { processState } from '../src/ownership.mjs'
 import { join } from 'node:path'
 import { ROOT, makeHome, testEnv, initRepo, baton, batonFail, batonSpawn, readCard, events, sleep } from './helpers.mjs'
 
@@ -104,25 +105,39 @@ test('a second driver arriving before the first has a run.json is refused; exact
   assert.equal(readCard(home, id).status, 'killed')
 })
 
-test('Kill during the launching window (no agent_pid yet) still tears the supervisor down', async () => {
+test('Kill stops a registered fake child and its supervisor', async (t) => {
   const home = makeHome()
-  const env = testEnv(home)
+  const env = testEnv(home, { LEG_TIMERS_MS: '30000,45000,2000' })
   const repo = initRepo('launchkill-')
-  const id = baton(['card', 'add', '--repo', repo, '--task', 'kill me early', '--chain', 'fake', '--slug', 'launchkill'], env).trim()
-  // a supervisor that has not spawned its agent yet: run.json says launching, agent_pid null
-  const sup = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true })
+  const id = baton(['card', 'add', '--repo', repo, '--task', 'kill registered child', '--chain', 'fake', '--fake-mode', 'fake=sleep', '--slug', 'launchkill'], env).trim()
+  const driver = spawnDriver(id, env)
+  const receipt = () => runJson(home, id, 1)
+  let requested = false
   try {
-    const dir = join(home, 'cards', id, 'runs', '1')
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'run.json'), JSON.stringify({ card_id: id, run: 1, adapter: 'fake', status: 'launching', supervisor_pid: sup.pid, agent_pid: null, started_at: new Date().toISOString(), outcome: null }, null, 2))
-    process.env.BATON_HOME = home
-    const { killActiveRun } = await import('../src/orchestrator.mjs')
-    const killed = killActiveRun(id)
-    assert.equal(killed, true, 'a launching run counts as killed')
-    await waitFor(() => !pidAlive(sup.pid), 5000, 'the supervisor to die')
-    assert.equal(pidAlive(sup.pid), false)
-    assert.equal(runJson(home, id, 1).kill_requested, true)
-  } finally { killTree(sup.pid) }
+    await waitFor(() => receipt()?.status === 'running', 30000, 'fake child registration')
+    const r = receipt()
+    assert.ok(r.run_id && r.agent_birth && r.supervisor_birth)
+    assert.notEqual(r.agent_pid, r.supervisor_pid)
+    for (const role of ['supervisor', 'agent']) {
+      const pid = r[role + '_pid']
+      assert.equal(processState(pid, r[role + '_birth']), 'live')
+      t.diagnostic(role + ' pid ' + pid + ' matches its registered creation time')
+    }
+    baton(['card', 'kill', id], env)
+    requested = true
+    await waitFor(() => receipt()?.status === 'killed', 15000, 'supervisor verdict')
+    const final = receipt()
+    assert.equal(final.run_id, r.run_id)
+    assert.equal(final.kill_requested, true)
+    assert.equal(final.outcome, 'killed')
+    await waitFor(() => !pidAlive(r.agent_pid) && !pidAlive(r.supervisor_pid), 10000, 'child and supervisor exit')
+    assert.equal(processState(r.agent_pid, r.agent_birth), 'gone')
+    assert.equal(processState(r.supervisor_pid, r.supervisor_birth), 'gone')
+    await driver.exited
+    assert.equal(readCard(home, id).status, 'killed')
+  } finally {
+    if (!requested && readCard(home, id).status === 'running') batonFail(['card', 'kill', id], env)
+  }
 })
 
 test('Kill during a test station sticks: the red result that arrives later does not requeue the card', async (t) => {
