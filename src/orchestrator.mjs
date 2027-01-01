@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { sleepSync, withFileLock } from './fsx.mjs'
+import { readJsonOr, withFileLock } from './fsx.mjs'
 import { IllegalTransition, transition } from './chain.mjs'
 import { stationIndex } from './pipeline.mjs'
 import { ensure as ensureWorktree } from './worktree.mjs'
@@ -18,7 +18,7 @@ import { landCard } from './land.mjs'
 import { clearPrAttempt } from './stations/pr.mjs'
 import { resolveTestCommand } from './mergequeue.mjs'
 import {
-  RUNNER, BATON_ACTOR, readCard, ledgerAppend, ledgerUpdate, cardDir, sleep,
+  RUNNER, BATON_ACTOR, readCard, readRuns, ledgerAppend, ledgerUpdate, cardDir, sleep,
 } from './store.mjs'
 import { scrub, updateRun } from './runner.mjs'
 import { agentAlive, foundLines, lookFirst, lookHow, lookWhy, outsideOf, RULES } from './outside.mjs'
@@ -71,13 +71,7 @@ export function step(id, action, payload, actor = BATON_ACTOR) {
 
 function runJsonPath(id, n) { return join(cardDir(id), 'runs', String(n), 'run.json') }
 
-function latestRun(id) {
-  const dir = join(cardDir(id), 'runs')
-  if (!existsSync(dir)) return null
-  const ns = readdirSync(dir).map(Number).filter(Number.isInteger).sort((a, b) => b - a)
-  for (const n of ns) { try { return JSON.parse(readFileSync(runJsonPath(id, n), 'utf8')) } catch {} }
-  return null
-}
+const latestRun = (id) => readRuns(id).at(-1) ?? null
 
 // A run whose verdict no orchestrator has consumed: the latest run has no
 // settled_at. Happens after `leg down` (agents killed, the supervisor wrote
@@ -85,7 +79,7 @@ function latestRun(id) {
 // server. runCard re-attaches to it instead of launching a fresh leg.
 export function unsettledRun(id) {
   const r = latestRun(id)
-  return r && !r.settled_at ? r : null
+  return r && !r.unread && !r.settled_at ? r : null // one that cannot be read is asked about, not attached to
 }
 
 // A finished run whose verdict never reached the card: Leg died after writing
@@ -124,13 +118,8 @@ function driverLockPath(id) { return join(cardDir(id), 'driver.lock') }
 // for nobody's, it would put two agents on one card. One that holds half a claim
 // is what a process that died while writing leaves, and that one is nobody's.
 function readDriver(id) {
-  for (let i = 0; ; i++) {
-    try { return JSON.parse(readFileSync(driverLockPath(id), 'utf8')) } catch (err) {
-      if (err.code === 'ENOENT') return null
-      if (i >= 10) return err instanceof SyntaxError ? null : { unread: err.code ?? 'error' }
-      sleepSync(20)
-    }
-  }
+  const d = readJsonOr(driverLockPath(id), { tries: 10 })
+  return d?.unread === 'broken' ? null : d
 }
 
 // Why this process did not go on with a card, for whoever asked it to.

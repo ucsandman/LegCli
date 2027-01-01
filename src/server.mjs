@@ -24,7 +24,7 @@ import { createCard, CardInputError } from './cards.mjs'
 import { IllegalTransition, availableActions, NON_TERMINAL, TERMINAL } from './chain.mjs'
 import { held } from './leases.mjs'
 import { PRESETS } from './presets.mjs'
-import { StaleApproval, answerFound, approveCard, createHub } from './hub/inbox.mjs'
+import { StaleApproval, answerFound, answerStays, approveCard, carryOn, createHub } from './hub/inbox.mjs'
 import { FoundError } from './outside.mjs'
 import { buildProjects } from './hub/projects.mjs'
 import { PATH_SOURCES, connectSource, disconnectSource } from './hub/config.mjs'
@@ -44,7 +44,7 @@ import { readUsage, usageIsStale, candidates, isAvailable, fmtReset, binding, ev
 import { readAccounts } from './accounts.mjs'
 import { createUsagePollers, USAGE_AGENTS } from './usage-poll.mjs'
 import { readCodexUsage, transcriptTail as codexTranscriptTail } from './taps/codex.mjs'
-import { readPreferences, writePreferences, normalizeHandoffOrder, requireHandoffOrder, ladderFor, requireHandoffLadder, requireClimbBack, requireReserve, orderFromLadder } from './preferences.mjs'
+import { readPreferences, writePreferences, normalizeHandoffOrder, requireHandoffOrder, ladderFor, requireHandoffLadder, requireClimbBack, requireReserve, requireStaysHere, orderFromLadder } from './preferences.mjs'
 import { listModels } from './models.mjs'
 import { listHistory, findRecord, recordDetail, refreshIndex, readIndex, providerSupport, HistoryInputError, PROVIDER_NAMES } from './history/index.mjs'
 // the async variant: a cold worktree list is forty git processes, and run on
@@ -1278,6 +1278,7 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
             if (body.reserve !== undefined) patch.reserve = requireReserve(body.reserve)
             if (body.notify_terminal !== undefined) patch.notify_terminal = Boolean(body.notify_terminal)
             if (body.notify_board !== undefined) patch.notify_board = Boolean(body.notify_board)
+            if (body.stays_here !== undefined) patch.stays_here = requireStaysHere(body.stays_here)
             if (body.harness !== undefined) {
               // the board may narrow the policy or turn the feature off; turning
               // it on is the first-run consent flow, which shows what will be
@@ -1288,8 +1289,9 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
               if (body.harness?.policy !== undefined && rank.indexOf(body.harness.policy) > rank.indexOf(current.policy)) return send(res, 400, { error: `the board may only narrow the harness policy (now ${current.policy}); widen it from a terminal: leg harness policy ${body.harness.policy}` })
               patch.harness = { policy: body.harness?.policy, enabled: body.harness?.enabled === false ? false : undefined }
             }
-            if (!Object.keys(patch).length) return send(res, 400, { error: 'nothing to change: send handoff_ladder, handoff_order, climb_back, may_spend, reserve, notify_terminal, notify_board or harness' })
+            if (!Object.keys(patch).length) return send(res, 400, { error: 'nothing to change: send handoff_ladder, handoff_order, climb_back, may_spend, reserve, notify_terminal, notify_board, stays_here or harness' })
             const preferences = writePreferences(patch)
+            if (patch.stays_here?.stays) { carryOn(patch.stays_here.repo, actor); hub.forget('leg') }
             sse.broadcast('sessions', (v) => viewFor(v))
             return send(res, 200, { preferences })
           } catch (err) {
@@ -1707,6 +1709,18 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
           return send(res, 200, card ? { card: summarize(card) } : { recorded: true })
         } catch (err) {
           if (err instanceof FoundError) return send(res, 400, { error: err.message })
+          if (err instanceof StaleApproval || err instanceof IllegalTransition) return send(res, 409, { error: err.message })
+          throw err
+        }
+      }
+      if (req.method === 'POST' && path === '/api/inbox/stays') {
+        const body = (await readBody(req)) ?? {}
+        try {
+          const card = await answerStays(body.id, body.revision, actor)
+          hub.forget('leg')
+          sse.broadcast('sessions', (v) => viewFor(v))
+          return send(res, 200, { card: summarize(card) })
+        } catch (err) {
           if (err instanceof StaleApproval || err instanceof IllegalTransition) return send(res, 409, { error: err.message })
           throw err
         }

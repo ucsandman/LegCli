@@ -10,15 +10,21 @@
 // first, with a read. Found: that one is used. Not there: one is opened. No
 // answer: nothing is opened and a person decides.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { branchName } from '../worktree.mjs'
 import { scrub } from '../runner.mjs'
-import { writeJsonAtomic } from '../fsx.mjs'
+import { readJsonOr, writeJsonAtomic } from '../fsx.mjs'
 
 const attemptFile = (runDir) => join(runDir, 'pr-attempt.json')
+// One that is there and cannot be read counts as cut off: GitHub is asked before
+// another request is opened.
 export function readPrAttempt(runDir) {
-  try { return JSON.parse(readFileSync(attemptFile(runDir), 'utf8')) } catch { return null }
+  const a = readJsonOr(attemptFile(runDir))
+  if (!a?.unread) return a
+  let at = null
+  try { at = statSync(attemptFile(runDir)).mtime.toISOString() } catch { /* then its age is unknown, and it is asked about all the same */ }
+  return { state: 'started', at }
 }
 // A person asked for the card again. What was tried before is kept: a pull
 // request that is still open is the card's, and only a closed one is replaced.

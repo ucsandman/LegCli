@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { readJsonOr } from './fsx.mjs'
 import { CARD_CHANGED_EXIT, readEvents as ledgerReadEvents } from './ledger.mjs'
 
 const SRC = dirname(fileURLToPath(import.meta.url))
@@ -41,12 +42,15 @@ export function listCards() {
   return readdirSync(root).sort().map(readCard).filter(Boolean)
 }
 
+// Every run of a card, oldest first. One whose record cannot be read is still
+// in the list, as { run, status: 'unreadable', unread }: an agent ran there.
 export function readRuns(id) {
   const dir = join(cardDir(id), 'runs')
   if (!existsSync(dir)) return []
   return readdirSync(dir).map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b)
     .map((n) => {
-      try { return JSON.parse(readFileSync(join(dir, String(n), 'run.json'), 'utf8')) } catch { return null }
+      const r = readJsonOr(join(dir, String(n), 'run.json'))
+      return r?.unread ? { run: n, status: 'unreadable', unread: r.unread } : r
     }).filter(Boolean)
 }
 

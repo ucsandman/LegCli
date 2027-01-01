@@ -612,7 +612,7 @@ reads the record the earlier agent's own client kept of its calls
 | only reads | `gh pr view`, `curl` without a body, a web search | the same |
 | safe to repeat | a plain `git push` | the same |
 | changes something outside | `gh pr create`, `npm publish`, a `POST`, a message sent | Leg waits for you |
-| cannot be judged | a script of your own | a card waits for you, unless the step says `network: false`; for a terminal see below |
+| cannot be judged | a script of your own | a card waits for you, unless you said that commands in this project stay on this machine; for a terminal see below |
 
 This holds however the work came back: a usage limit, an early stop, a crash, a
 failed test that sends a card back, and every button.
@@ -624,8 +624,13 @@ alone, because the rest of it can be a key.
 Harmless is what has to be known. A command, a verb or a method that is not on
 Leg's lists cannot be judged, and is not taken for local work.
 
-`network: false` in a chain entry is you saying that the step stays on this
-machine. Leg then takes your word for the commands it cannot judge. A change it
+You answer that once for a project: tick "Commands here stay on this machine"
+under More settings when you add a card, or press it on the question in the inbox. Every card of the project that
+waits for that answer then carries on, and later ones do not ask. Untick it to be
+asked again. It covers only what Leg cannot judge: a change it knows, a step with
+`network: true` and a record it cannot read still wait.
+
+`network: false` in a chain entry says the same for one step. Leg then takes your word for the commands it cannot judge. A change it
 does know still waits. It restricts nobody: Codex
 runs without the network unless the entry says `network: true`, and Claude Code,
 Grok and agy are not held back by either. Without the

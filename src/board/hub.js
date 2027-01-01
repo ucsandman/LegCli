@@ -129,12 +129,16 @@
       b.addEventListener('click', () => save(happened))
       return b
     })
+    // one answer for the project, where the whole question is about commands Leg does not know
+    const stays = e.action.stays && el('button', { type: 'button', class: 'btn btn-secondary', 'data-key': `${id}:stays`, 'aria-describedby': `${id}-stays` }, ['Commands here stay on this machine'])
+    if (stays) { stays.addEventListener('click', () => save(null)); buttons.push(stays) }
     async function save(happened) {
       buttons.forEach((b) => { b.disabled = true })
       try {
-        await api('/api/inbox/found', { method: 'POST', body: { id: e.id, revision: e.action.revision, happened, evidence: input.value } })
+        if (happened) await api('/api/inbox/found', { method: 'POST', body: { id: e.id, revision: e.action.revision, happened, evidence: input.value } })
+        else await api('/api/inbox/stays', { method: 'POST', body: { id: e.id, revision: e.action.revision } })
         typed.delete(e.id)
-        toast(e.action.carries_on ? 'Saved. Leg carries on and tells the next agent.' : 'Saved. Nothing was started.')
+        toast(!happened ? `Saved for ${e.project}. You can take it back under More settings, where a card is added.` : e.action.carries_on ? 'Saved. Leg carries on and tells the next agent.' : 'Saved. Nothing was started.')
         refresh(true)
       } catch (err) {
         buttons.forEach((b) => { b.disabled = false })
@@ -146,7 +150,8 @@
     }
     return el('div', { class: 'hub-form', role: 'group', 'aria-label': e.action.what }, [
       el('label', { for: id }, [`${e.action.what}. ${e.action.carries_on ? 'Leg then carries on, and tells the next agent.' : 'Nothing is started by this.'}`]),
-      el('div', { class: 'hub-actions' }, [input, ...buttons]), error,
+      el('div', { class: 'hub-actions' }, [input, ...buttons.filter((b) => b !== stays)]), error,
+      stays ? el('div', { class: 'hub-actions' }, [stays, el('span', { class: 'hub-meta', id: `${id}-stays` }, [`Leg then stops asking about commands it does not know in ${e.project}. A change it does know still waits for you.`])]) : null,
     ])
   }
 

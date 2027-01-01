@@ -1296,6 +1296,7 @@
       testCommand: document.getElementById('nc-test-command'),
       title: document.getElementById('nc-title'),
       queue: document.getElementById('nc-queue'),
+      stays: document.getElementById('nc-stays'),
       cancel: document.getElementById('nc-cancel'),
     }
   }
@@ -1502,6 +1503,7 @@
     ui.repoKnown.value = repo ? repo.path : ''
     ui.repo.value = repo ? repo.path : ''
     ui.trunk.value = entryTrunk(repo) || 'main'
+    showStays(ui)
 
     ui.testAdapter.textContent = ''
     ui.testAdapter.appendChild(el('option', { value: '' }, ['Use the real first row above']))
@@ -1514,6 +1516,12 @@
     renderChainRows(ui)
     ui.dialog.showModal()
   }
+
+  // What was said about the project in the path field. Windows takes either slash
+  // and any case for one folder, and nothing else does.
+  const folderKey = (p) => { const s = String(p).trim().replace(/[\\/]+$/, ''); return /^(?:[A-Za-z]:|\\\\)/.test(s) ? s.replace(/\\/g, '/').toLowerCase() : s }
+  const saidStays = (repo) => Boolean(folderKey(repo)) && ((state.preferences && state.preferences.stays_here) || []).some((r) => folderKey(r) === folderKey(repo))
+  const showStays = (ui) => { ui.stays.checked = saidStays(ui.repo.value) }
 
   async function submitNewCard(e) {
     e.preventDefault()
@@ -1549,6 +1557,12 @@
       queue: ui.queue.checked,
     }
     try {
+      // before the card: it is what the card's agents go by, so if it can not be
+      // saved nothing is started on the strength of it
+      if (ui.stays.checked !== saidStays(body.repo)) {
+        const saved = await api('/api/settings', { method: 'PATCH', body: { stays_here: { repo: body.repo, stays: ui.stays.checked } } })
+        state.preferences = saved.preferences || state.preferences
+      }
       const data = await api('/api/cards', { method: 'POST', body })
       // the card exists now: a ladder that will not save is a toast, never a
       // reason to leave the dialog open over a card that was already created
@@ -1570,12 +1584,14 @@
     ui.form.addEventListener('submit', submitNewCard)
     ui.cancel.addEventListener('click', () => ui.dialog.close())
     ui.pipeline.addEventListener('change', () => { ui.customPipeline.hidden = ui.pipeline.value !== 'custom' })
+    ui.repo.addEventListener('input', () => showStays(ui))
     // the picker fills the path field rather than replacing it: the path is
     // what gets posted, and a reader who wants a repo the board has never seen
     // types it in the same box
     ui.repoKnown.addEventListener('change', () => {
       if (!ui.repoKnown.value) { ui.repo.focus(); return }
       ui.repo.value = ui.repoKnown.value
+      showStays(ui)
       const known = knownRepos().find((r) => r.path === ui.repoKnown.value) || { path: ui.repoKnown.value, name: ui.repoKnown.value }
       ui.trunk.value = entryTrunk(known) || 'main'
     })

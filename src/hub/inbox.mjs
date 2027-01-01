@@ -7,10 +7,11 @@ import { ADAPTER_CONTRACT, SourceError, revisionOf, time } from './contract.mjs'
 import { readHubConfig } from './config.mjs'
 import { humanAction } from '../orchestrator.mjs'
 import { contentHash } from '../fsx.mjs'
-import { readCard } from '../store.mjs'
+import { ledgerAppend, listCards, readCard } from '../store.mjs'
+import { sameFolder, writePreferences } from '../preferences.mjs'
 import { treeOf } from '../artifact.mjs'
 import { readSession } from '../sessions.mjs'
-import { carriesOn, recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
+import { carriesOn, lookFirst, recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
 import { standing } from '../project.mjs'
 import leg, { cardRevision, foundRevision, terminalRevision } from './adapters/leg.mjs'
 import dashclaw from './adapters/dashclaw.mjs'
@@ -127,8 +128,9 @@ export function createHub({ adapters = ADAPTERS, config = readHubConfig, now = D
 
 export class StaleApproval extends Error {}
 
-// The inbox writes two things, both on Leg's own work: an approval of a card, and
-// what a person found when they looked at a destination. An approval is only the exact
+// The inbox writes three things, all about Leg's own work: an approval of a card,
+// what a person found when they looked at a destination, and that the commands of
+// a project stay on this machine. An approval is only the exact
 // request that was on screen: the card, and the files it would let through. The
 // write itself names the card that was checked, so a change another process
 // makes after the check is refused by the ledger and not written over.
@@ -166,4 +168,32 @@ export async function answerFound(eventId, revision, answer, actor) {
   if (!recordFound(id, answer, actor).length) throw new StaleApproval('Somebody else answered this a moment ago. Nothing was recorded.')
   const now = readCard(id)
   return carriesOn(now) ? humanAction(id, 'resume', {}, actor) : now
+}
+
+// "Commands here stay on this machine": one answer for the whole project, so
+// nobody is asked about the same script again while they are away. Only for a
+// question it settles whole, and a change Leg knows is never one of those.
+export async function answerStays(eventId, revision, actor) {
+  const { id, card } = cardOf(eventId)
+  if (!card) throw new StaleApproval('Leg can only record this on its own cards, and this is not one it has.')
+  const { look } = await standing(card)
+  if (!look) throw new StaleApproval('This card has no open question any more. Nothing was recorded.')
+  if (typeof revision !== 'string' || foundRevision(card, look) !== revision) throw new StaleApproval('This card changed after the page showed it. Nothing was recorded; read it again first.')
+  if (!look.every((q) => q.unjudged)) throw new StaleApproval('This question is about more than a command Leg does not know, so it needs its own answer. Nothing was recorded.')
+  // the ledger first: what lets agents carry on is never saved without who said it
+  ledgerAppend(id, { actor, type: 'status', station: card.station, leg: card.leg, summary: 'said that the commands Leg does not know stay on this machine, for every card in this project' })
+  writePreferences({ stays_here: { repo: card.repo, stays: true } })
+  carryOn(card.repo, actor)
+  return readCard(id)
+}
+
+// Every card of a project that stopped for a question nobody has to answer any
+// more. Without this it would stay paused with nothing in the inbox to say so.
+export function carryOn(repo, actor) {
+  const mine = sameFolder(repo)
+  for (const c of listCards()) {
+    if (!c.repo || !mine(c.repo) || !carriesOn(c) || lookFirst(c).length) continue
+    // somebody else moved it in the meantime, and then it is not waiting for this
+    try { humanAction(c.card_id, 'resume', {}, actor, { expect: contentHash(c) }) } catch (err) { if (err.code !== 'CARD_CHANGED' && err.name !== 'IllegalTransition') throw err }
+  }
 }

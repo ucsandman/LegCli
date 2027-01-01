@@ -45,7 +45,7 @@ function request(base, path, { method = 'GET', token = null, body = null, header
   })
 }
 
-const ROUTES = [['GET', '/api/inbox'], ['POST', '/api/inbox/approve'], ['POST', '/api/inbox/found'], ['GET', '/api/projects'], ['GET', '/api/hub'], ['POST', '/api/hub/sources'], ['DELETE', '/api/hub/sources']]
+const ROUTES = [['GET', '/api/inbox'], ['POST', '/api/inbox/approve'], ['POST', '/api/inbox/found'], ['POST', '/api/inbox/stays'], ['GET', '/api/projects'], ['GET', '/api/hub'], ['POST', '/api/hub/sources'], ['DELETE', '/api/hub/sources']]
 
 test('a guest, an operator and a stranger are refused every hub route; the owner is not', async () => {
   for (const [method, path] of ROUTES) {
@@ -76,10 +76,20 @@ test('the page approves what it showed once; an older view of the card is refuse
 })
 
 test('another site in your browser can not press Approve or connect a folder', async () => {
-  for (const path of ['/api/inbox/approve', '/api/inbox/found', '/api/hub/sources']) {
+  for (const path of ['/api/inbox/approve', '/api/inbox/found', '/api/inbox/stays', '/api/hub/sources']) {
     const r = await request(ownBase, path, { method: 'POST', body: { id: 'x' }, headers: { origin: 'https://evil.test' } })
     assert.equal(r.status, 403, path)
   }
+})
+
+test('only the owner says that a project stays on this machine, and a wrong answer is refused with a reason', async () => {
+  const save = (base, stays_here, token) => request(base, '/api/settings', { method: 'PATCH', body: { stays_here }, token })
+  for (const who of ['sam', 'dana']) assert.equal((await save(sharedBase, { repo, stays: true }, TOKENS[who])).status, 403, who)
+  assert.equal((await save(ownBase, { repo: 'relative', stays: true })).status, 400)
+  const on = await save(ownBase, { repo, stays: true })
+  assert.equal(on.status, 200, on.text)
+  assert.equal(on.json.preferences.stays_here.length, 1)
+  assert.deepEqual((await save(ownBase, { repo, stays: false })).json.preferences.stays_here, [])
 })
 
 test('a page may name a folder on this machine, and never the DashClaw address or a network path', async () => {

@@ -106,7 +106,7 @@ function approveAction(card, tree) {
 export const foundRevision = (card, look) => revisionOf(cardRevision(card), look.map((r) => r.run))
 const foundAction = (card, look) => ({
   type: 'found', label: 'Save', revision: foundRevision(card, look), carries_on: carriesOn(card),
-  what: lookAt(look[0].calls),
+  what: lookAt(look[0].calls), ...(look.every((q) => q.unjudged) ? { stays: true } : {}),
 })
 
 function cardEvent(card, st, tree) {

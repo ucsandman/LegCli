@@ -21,6 +21,7 @@ import { basename, dirname, join } from 'node:path'
 import { homeFor } from './accounts.mjs'
 import { contentHash } from './fsx.mjs'
 import { stationIndex } from './pipeline.mjs'
+import { staysHere } from './preferences.mjs'
 import { scrub } from './redact.mjs'
 import { updateRun } from './runner.mjs'
 import { appendEvent, isActive, listSessions, readSession, updateSession } from './sessions.mjs'
@@ -981,6 +982,7 @@ export function outsideOf(card, run) {
   const outcome = run.outcome ?? run.verdict?.outcome ?? null
   const done = outcome === 'completed'
   const clean = (looked) => ({ possible: false, why: null, looked, calls: [] })
+  if (run.unread) return { possible: true, looked: null, calls: [], why: 'Leg cannot read its own record of it, so what its agent did outside is unknown' }
   if (run.status === 'failed' && !run.agent_pid) return clean(0) // the agent was never started
   const calls = callsOf(card, run)
   const again = done ? ', and the step already finished once, so running it again could repeat that' : ''
@@ -989,7 +991,7 @@ export function outsideOf(card, run) {
   if (open.length) {
     const [first] = open
     const says = first.kind === 'write' ? `ran "${first.what}", which ${STATE_WORDS[first.state]}` : `ran "${first.what}", which Leg cannot judge`
-    return { possible: true, looked: calls.length, calls: open.slice(0, 20).map(shown), why: `its agent ${says}${open.length > 1 ? `, and ${open.length - 1} more like it` : ''}${again}` }
+    return { possible: true, looked: calls.length, ...(calls.partial ? { partial: true } : {}), calls: open.slice(0, 20).map(shown), why: `its agent ${says}${open.length > 1 ? `, and ${open.length - 1} more like it` : ''}${again}` }
   }
   if (run.network) return { possible: true, looked: null, calls: [], why: done ? 'its agent had network access and already finished once, so running it again could repeat what it did outside' : 'its agent had network access and did not finish, so what it did outside is unknown' }
   if (done || /^fake/.test(run.adapter ?? '') || ['plan', 'read-only'].includes(run.mode)) return clean(null)
@@ -1004,7 +1006,7 @@ const endSeen = (r) => r.status === 'exited' || (r.status === 'failed' && Boolea
 export const agentAlive = (r) => !endSeen(r) && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000) && pidAlive(r.agent_pid)
 // Which rules a written verdict was made with. Raise it when a command can be
 // judged differently, and what an older Leg wrote down is worked out again.
-export const RULES = 1
+export const RULES = 2
 const seen = new Map() // a run that ended does not change, and the board asks often
 function outsideNow(card, run) {
   if (run.outside?.rules === RULES) return run.outside
@@ -1015,13 +1017,18 @@ function outsideNow(card, run) {
   return seen.get(key)
 }
 
+// Is all of a question about commands Leg cannot judge, read from a whole
+// record? Then "commands here stay on this machine" answers it, for the project.
+// The writes come first in `calls`, so a cut-off list still shows one.
+const onlyUnjudged = (q) => q.looked !== null && !q.partial && q.calls.length > 0 && q.calls.every((c) => c.kind === 'unknown')
+
 // The runs a person has to look into before an agent may be started where this
 // card stands: each one that stopped part-way, and each one that finished the
 // very step that would now be done again. → [{ run, why }]
 export function lookFirst(card, { runs = readRuns(card.card_id) } = {}) {
   const at = stationIndex(card.pipeline ?? [], card.station)
   const asked = openTerminals(card).map(terminalQuestion).filter(Boolean)
-  return [...asked, ...runs.filter((r, i) => {
+  const questions = [...asked, ...runs.filter((r, i) => {
     if (r.found) return false
     if (['launching', 'running'].includes(r.status) && pidAlive(r.supervisor_pid)) return false // still going: Leg attaches to it
     if ((r.outcome ?? r.verdict?.outcome) !== 'completed') return true
@@ -1030,7 +1037,8 @@ export function lookFirst(card, { runs = readRuns(card.card_id) } = {}) {
     const station = r.station ?? r.verdict?.station
     return !station || stationIndex(card.pipeline ?? [], station) >= at
   }).map((r) => ({ run: r.run, name: `Run ${r.run}`, adapter: r.adapter,
-    ...(agentAlive(r) ? { possible: true, looked: null, calls: [], why: `its agent (process ${r.agent_pid}) is still running though Leg lost track of it, so what it does can still change` } : outsideNow(card, r)) })).filter((r) => r.possible)]
+    ...(agentAlive(r) ? { possible: true, looked: null, calls: [], why: `its agent (process ${r.agent_pid}) is still running though Leg lost track of it, so what it does can still change` } : outsideNow(card, r)) })).filter((r) => r.possible).map((r) => ({ ...r, unjudged: onlyUnjudged(r) && !runs.find((x) => x.run === r.run).network }))]
+  return questions.some((q) => q.unjudged) && staysHere(card.repo) ? questions.filter((q) => !q.unjudged) : questions
 }
 export const lookWhy = (first) => `${first[0].name}: ${first[0].why}${first.length > 1 ? `. ${first.length - 1} more need${first.length > 2 ? '' : 's'} a look` : ''}.`
 export const lookHow = (id) => `Look where it would show, then say what you saw in the inbox, or with: leg card found ${id} --happened yes|no --evidence "what you saw"`
@@ -1066,6 +1074,7 @@ export function recordFound(id, answer, actor) {
     }
     const r = runs.find((x) => x.run === run)
     if (agentAlive(r)) throw new FoundError(`The agent of run ${run} (process ${r.agent_pid}) is still running, so this can still change. End it first.`)
+    if (r.unread && r.unread !== 'broken') throw new FoundError(`The record of run ${run} cannot be read (${r.unread}), so an answer cannot be saved on it. Close what holds the file and try again.`)
   }
   if (!open.length) return []
   // the ledger first: it refuses text that holds a secret, and then nothing is recorded
@@ -1082,7 +1091,9 @@ export function recordFound(id, answer, actor) {
   return open.filter((r) => {
     if (r.terminal) return true
     let mine = false
-    updateRun(id, r.run, (cur) => { if (!cur || cur.found) return null; mine = true; return { ...cur, found } })
+    // half a record says nothing any more, so the answer takes its place
+    const broken = runs.find((x) => x.run === r.run).unread === 'broken'
+    updateRun(id, r.run, (cur) => { if ((!cur && !broken) || cur?.found) return null; mine = true; return { ...(cur ?? { run: r.run, status: 'failed', ended_at: at, settled_at: at }), found } })
     return mine
   }).map((r) => r.name)
 }
@@ -1232,7 +1243,7 @@ function terminalQuestion(id) {
   const o = terminalFacts(id)
   if (o.looked !== null && !o.ask.length && !o.unread.length) return null
   const why = !o.agent ? 'its record is gone, so what it did outside is unknown' : o.ask.length ? askWhy(o) : `Leg cannot read what ${unreadable(o)} did there, so what it did outside is unknown`
-  return { run: id, name: `Terminal ${id.split('-').pop()}`, terminal: id, adapter: o.agent ?? 'unknown', looked: o.looked, calls: o.ask, why }
+  return { run: id, name: `Terminal ${id.split('-').pop()}`, terminal: id, adapter: o.agent ?? 'unknown', looked: o.looked, calls: o.ask, why, unjudged: !o.unread.length && onlyUnjudged({ looked: o.looked, calls: o.ask }) }
 }
 // Called where an agent is started, after the question is settled.
 export function keepTerminals(card) {

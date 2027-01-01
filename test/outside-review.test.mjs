@@ -4,7 +4,7 @@
 // more than they should. Fake agents and throwaway homes only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdirSync, mkdtempSync, rmdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,6 +26,8 @@ const { updateRun } = await import('../src/runner.mjs')
 const { heldByLiveTerminal } = await import('../src/scheduler.mjs')
 const { answerFound } = await import('../src/hub/inbox.mjs')
 const { legEvents } = await import('../src/hub/adapters/leg.mjs')
+const { openPr, readPrAttempt } = await import('../src/stations/pr.mjs')
+const { uncertainEffect } = await import('../src/project.mjs')
 
 const WES = { type: 'human', id: 'wes' }
 const SEEN = { happened: 'yes', evidence: 'https://example.invalid/post/1 shows it once' }
@@ -507,4 +509,43 @@ test('agy: a helper of its own and a torn record are still read the strict way',
   writeFileSync(join(dir, 'brain', 'a1', '.system_generated', 'logs', 'transcript_full.jsonl'), '{"step_index":0,"type":"USER_INPUT"}\n{"step_ind')
   await asUser(user, () => assert.equal(terminalOutside(term({ agent: 'agy' })).looked, null))
   assert.equal(judgeTool('invoke_subagent', {}).kind, 'write')
+})
+
+// ---- a file that is there and cannot be read is not a file that is missing ------------
+test('a run whose own record cannot be read is asked about, and its answer is kept', async () => {
+  for (const broken of ['locked', 'half']) {
+    const id = await held()
+    await answerFound((await rowOf(id)).id, (await rowOf(id)).action.revision, SEEN, WES)
+    const file = join(HOME, 'cards', id, 'runs', '1', 'run.json')
+    if (broken === 'half') writeFileSync(file, '{"run":1,"status":"exi')
+    else { renameSync(file, `${file}.kept`); mkdirSync(file) } // reading it fails, and not because it is missing
+    const [q] = lookFirst(readCard(id))
+    assert.match(q?.why ?? '', /cannot read its own record/, broken)
+    assert.equal((await runCard(id)).status, 'paused', broken)
+    assert.equal(readRuns(id).length, 1, `${broken}: no agent was started beside it`)
+    if (broken === 'locked') {
+      assert.throws(() => recordFound(id, SEEN, WES), /cannot be read/, 'and an answer that can not be saved says so')
+      rmdirSync(file)
+      renameSync(`${file}.kept`, file)
+      assert.deepEqual(lookFirst(readCard(id)), [], 'once it reads again, what was answered still stands')
+    } else assert.deepEqual(recordFound(id, SEEN, WES), ['Run 1'])
+    humanAction(id, 'resume', {}, WES)
+    assert.equal((await runCard(id)).status, 'done', broken)
+  }
+})
+
+test('a pull request attempt that cannot be read is looked up on GitHub before one is opened', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'attempt-'))
+  const log = join(dir, 'gh.log')
+  const stub = join(dir, 'gh.mjs')
+  writeFileSync(stub, `import { appendFileSync } from 'node:fs'\nconst what = process.argv.slice(2, 4).join(' ')\nappendFileSync(${JSON.stringify(log)}, what + '\\n')\nif (what === 'pr list') console.log(JSON.stringify([{ url: 'https://github.com/a/b/pull/7', state: 'OPEN' }]))\nelse console.log('https://github.com/a/b/pull/8')\n`)
+  const was = process.env.LEG_GH_BIN
+  process.env.LEG_GH_BIN = stub
+  try {
+    writeFileSync(join(dir, 'pr-attempt.json'), '{"state":"star')
+    const card = { card_id: 'card-x', task: 't', title: 't', repo, branch: 'leg/x', trunk: 'main', pipeline: build({ adapter: 'fake' }), lineage: {} }
+    assert.match(uncertainEffect(card, { runs: [], attempt: readPrAttempt(dir) })?.why ?? '', /may already exist/)
+    assert.equal(openPr({ card, runDir: dir }).url, 'https://github.com/a/b/pull/7')
+    assert.equal(readFileSync(log, 'utf8'), 'pr list\n', 'nothing was opened')
+  } finally { if (was === undefined) delete process.env.LEG_GH_BIN; else process.env.LEG_GH_BIN = was }
 })

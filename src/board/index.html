@@ -307,6 +307,11 @@
           <select id="nc-repo-known"></select>
           <label for="nc-repo" class="sub-label">Path</label>
           <input type="text" id="nc-repo" required autocomplete="off" spellcheck="false">
+          <label for="nc-stays" class="notify-toggle">
+            <input type="checkbox" id="nc-stays" aria-describedby="nc-stays-help">
+            Commands here stay on this machine
+          </label>
+          <span class="field-help" id="nc-stays-help">For every card in this project: Leg carries on by itself after a command it does not know, like a script of yours. Leave it off if a script here sends, posts or publishes. A change Leg knows, like opening a pull request, always waits for you.</span>
         </div>
 
         <div class="form-row">
