@@ -63,9 +63,9 @@ export function createScheduler({ max = MAX_CONCURRENT, intervalMs = 1000, actor
 
   async function tick() {
     state.ticks += 1
+    let cards = listCards()
     // now and then, because it reads the runs of every card that waits
-    if (state.ticks % 10 === 1) for (const c of listCards()) if (c.status === 'paused' && only(c)) carryOnSettled(c, actor)
-    const cards = listCards()
+    if (state.ticks % 10 === 1 && cards.filter((c) => c.status === 'paused' && only(c) && carryOnSettled(c, actor)).length) cards = listCards()
     const landing = landingRepos(cards)
     const picked = pickRunnable(cards, { max, landing })
     const start = []

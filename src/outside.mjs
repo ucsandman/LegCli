@@ -714,7 +714,7 @@ function one(raw, ctx) {
   }
   if (prog === 'fd') {
     const at = args.findIndex((a) => /^(?:-x|-X|--exec|--exec-batch)$/.test(a))
-    const tied = args.some((a) => /^(?:-[xX].|--exec(?:-batch)?=)/.test(a))
+    const tied = args.some((a) => /^(?:-[xX].|--exec=|--exec-batch=)/.test(a))
     return at >= 0 && args[at + 1] ? one(args.slice(at + 1).filter((a) => a !== ';'), ctx) : is(tied ? 'unknown' : 'local')
   }
   if (prog === 'c8' || prog === 'nyc') { // they measure the program behind them
