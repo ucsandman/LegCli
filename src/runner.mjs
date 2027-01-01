@@ -18,6 +18,7 @@ import { classify } from './limits.mjs'
 import { birthOf, claimOwner, readClaim, runOwner, startupExpired } from './ownership.mjs'
 import { heldByLiveTerminal } from './sessions.mjs'
 import { readCard } from './store.mjs'
+import { lookFirst } from './outside.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
 const LEDGER = join(dirname(SELF), 'ledger.mjs')
@@ -268,7 +269,6 @@ async function main() {
     const candidate = { ...owner, mode: opts.mode, model: opts.model, max_turns: opts.maxTurns, network: opts.network,
       station: args.station, leg: Number(args.leg), adapter: adapterName, cwd }
     if ((token && owner.driver_pid !== process.ppid) || !authorized(id, candidate)) die(11, 'driver or checkout is not available')
-    const { lookFirst } = await import('./outside.mjs')
     if (lookFirst(readCard(id)).length) die(11, 'external effect requires reconciliation')
     mkdirSync(dir) // atomic reservation. Never share a directory with a competing launcher.
     copyFileSync(promptFile, join(dir, 'prompt.txt'))
@@ -353,7 +353,6 @@ async function main() {
     log(`spawning leg: adapter=${adapterName} run=${n} mode=${opts.mode ?? 'default'} cwd=${cwd}`)
     ledgerAppend(id, 'leg_started', `leg started: adapter=${adapterName} run=${n} mode=${opts.mode ?? 'default'}`, null, log)
     // Reserve the only spawn under the same lock used by cancellation.
-    const { lookFirst } = await import('./outside.mjs')
     const permit = authorized(id, registration) && !lookFirst(readCard(id)).length && updateRun(id, n, (cur) =>
       owns(cur) && cur.driver_fence === registration.driver_fence && !cur.kill_requested && !cur.spawn_started && !startupExpired(cur)
         ? { ...cur, spawn_started: now() } : null)
