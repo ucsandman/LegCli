@@ -206,15 +206,18 @@ function legArgv(opts) {
 
 // The low-level runner also serves standalone fixtures. A pipeline already
 // under way always needs its current driver's claim and its exact station.
-function authorized(id, r) {
+function authorized(id, r, { cancelOnly = false } = {}) {
   const card = readCard(id)
   if (!card || heldByLiveTerminal(card)) return false
   const claim = readClaim(cardDir(id))
-  if (!r.driver_fence) return isFake(r.adapter) && !r.network && claim === null && card.status === 'backlog' &&
+  if (!r.driver_fence) return !cancelOnly && isFake(r.adapter) && !r.network && claim === null && card.status === 'backlog' &&
     !card.worktree && card.repo && canonPath(card.repo) === canonPath(r.cwd)
   const station = card.pipeline?.find((s) => s.name === card.station)
   const entry = station?.chain?.[card.leg]
-  return card.status === 'running' && card.station === r.station && card.leg === r.leg &&
+  // A human kill changes the card before the supervisor may have registered.
+  // Require the same live driver even when acknowledging cancellation.
+  const expected = cancelOnly ? card.status === 'killed' && card.kill_requested === true : card.status === 'running'
+  return expected && card.station === r.station && card.leg === r.leg &&
     entry?.adapter === r.adapter && card.worktree && canonPath(card.worktree) === canonPath(r.cwd) &&
     (entry.mode ?? null) === (r.mode ?? null) && (entry.model ?? null) === (r.model ?? null) &&
     (entry.maxTurns ?? null) === (r.max_turns ?? null) && Boolean(entry.network) === Boolean(r.network) &&
@@ -308,21 +311,22 @@ async function main() {
     const birth = birthOf(process.pid)
     if (!birth) die(11, 'cannot verify supervisor identity')
     const initial = readRun(id, n)
-    if (!initial || !authorized(id, initial)) die(11, 'claim changed before registration')
+    if (!initial) die(11, 'missing run before registration')
+    const cancelOnly = !authorized(id, initial)
+    if (cancelOnly && !authorized(id, initial, { cancelOnly: true })) die(11, 'claim changed before registration')
+    const cancelled = () => ({ status: 'killed', ended_at: now(), outcome: 'killed', reason: 'cancelled before child startup' })
     const registration = updateRun(id, n, (cur) => {
       if (!cur || cur.run !== n || cur.card_id !== id || cur.adapter !== adapterName || cur.cwd !== cwd ||
-          cur.status !== 'launching' || cur.agent_pid || cur.supervisor_birth ||
+          cur.status !== 'launching' || cur.agent_pid || cur.supervisor_birth || cur.spawn_started ||
           cur.run_id !== args['run-id'] || cur.driver_fence !== initial.driver_fence || startupExpired(cur)) return null
-      return { ...cur, run_id: cur.run_id ?? randomUUID(), supervisor_pid: process.pid, supervisor_birth: birth }
+      return { ...cur, run_id: cur.run_id ?? randomUUID(), supervisor_pid: process.pid, supervisor_birth: birth,
+        ...(cancelOnly || cur.kill_requested ? { kill_requested: true, ...cancelled() } : {}) }
     })
     if (!registration) die(11, 'supervisor registration expired or already taken')
+    if (registration.status === 'killed') process.exit(12)
     const owns = (cur) => cur?.run_id === registration.run_id && cur.supervisor_pid === process.pid &&
       cur.supervisor_birth === birth && ACTIVE.includes(cur.status)
     const record = (patch) => updateRun(id, n, (cur) => owns(cur) ? { ...cur, ...patch } : null)
-    if (registration.kill_requested) {
-      record({ status: 'killed', ended_at: now(), outcome: 'killed', reason: 'cancelled before child startup' })
-      process.exit(12)
-    }
     // stdout IS supervisor.log when launched detached; timestamps make it a log.
     const log = (msg) => process.stdout.write(`${now()} ${msg}\n`)
     const prompt = readFileSync(join(dir, 'prompt.txt'), 'utf8')
@@ -357,7 +361,12 @@ async function main() {
       owns(cur) && cur.driver_fence === registration.driver_fence && !cur.kill_requested && !cur.spawn_started && !startupExpired(cur)
         ? { ...cur, spawn_started: now() } : null)
     if (!permit) {
-      record({ status: 'failed', ended_at: now(), outcome: 'launch_failed', reason: 'startup cancelled or ownership changed' })
+      const stopped = updateRun(id, n, (cur) => {
+        if (!owns(cur) || cur.driver_fence !== registration.driver_fence || cur.spawn_started || cur.agent_pid) return null
+        if (cur.kill_requested) return { ...cur, ...cancelled() }
+        return { ...cur, status: 'failed', ended_at: now(), outcome: 'launch_failed', reason: 'startup authorization lost' }
+      })
+      if (stopped?.status === 'killed') process.exit(12)
       die(11, 'child launch refused')
     }
     const child = spawn(spec.bin, spec.args, {

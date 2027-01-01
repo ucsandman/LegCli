@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 
 const root = mkdtempSync(join(tmpdir(), 'leg-owner-'))
 process.env.LEG_HOME = root
+const { birthOf } = await import('../src/ownership.mjs')
 const { driverAlive, runCard, whyLeft } = await import('../src/orchestrator.mjs')
 const { readRuns } = await import('../src/store.mjs')
 const { standing } = await import('../src/project.mjs')
@@ -35,17 +36,27 @@ test('an unreadable claim cannot become available by age', async () => {
   assert.equal((await standing(card)).state, 'uncertain')
 })
 
-test('permission denied cannot authorize takeover or settling a child', (t) => {
-  const { lock, id } = fixture()
-  const pid = 123456
-  put(lock, { pid, token: randomUUID() })
-  t.mock.method(process, 'kill', (target, sig) => {
-    assert.equal(sig, 0)
-    assert.equal(target, pid)
+test('permission denied cannot authorize takeover or settling a child', async (t) => {
+  const { lock, id, card } = fixture()
+  const pid = process.pid
+  const birth = birthOf(pid)
+  assert.ok(birth)
+  const claim = { card_id: id, pid, birth, token: randomUUID() }
+  put(lock, claim)
+  assert.equal(driverAlive(id), pid)
+  const probe = t.mock.method(process, 'kill', () => {
     throw Object.assign(new Error('denied'), { code: 'EPERM' })
   })
   assert.equal(driverAlive(id), 'unknown')
-  assert.equal(agentAlive({ status: 'orphaned', agent_pid: pid }), true)
+  assert.equal(probe.mock.callCount(), 1)
+  assert.equal(agentAlive({ status: 'orphaned', agent_pid: pid, agent_birth: birth }), true)
+  assert.equal(probe.mock.callCount(), 2)
+  assert.equal((await standing(card)).state, 'uncertain')
+  await runCard(id)
+  assert.deepEqual(JSON.parse(readFileSync(lock, 'utf8')), claim)
+  assert.equal(readRuns(id).length, 0)
+  for (const call of probe.mock.calls) assert.deepEqual(call.arguments, [pid, 0])
+  t.diagnostic('Injected EPERM reached ' + probe.mock.callCount() + ' signal-zero probes, original claim retained')
 })
 
 test('a missing receipt after a write stays visible and blocks a restart', async () => {
