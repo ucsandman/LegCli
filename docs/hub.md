@@ -174,11 +174,14 @@ event shape and the status words.
   see [arena-plan.md](arena-plan.md).
 - Leg knows a command that changes something outside by its name and flags. That
   list is never complete: three reviews of it each found spellings it misread,
-  and those are fixed and tested. A script of your own that posts somewhere, or a
-  command put together while it runs, is not recognised on a step without
-  `network: true`. Mark a step that reaches outside `network: true`: there, a
-  command Leg does not know waits for you too. Neither is a step like that which finished and whose record
-  cannot be read.
+  and those are fixed and tested. A command Leg does not
+  know pauses the card, so what can slip through is one it takes for harmless. In
+  a count over 159 short conversations on one machine, 72 ran a command Leg could
+  not judge and no change it knew: a card like that waits for you when its step
+  has to run again. Write `network: false` on a step that stays on this machine
+  to take it out of that. Leg does not check that you are right.
+- A step that finished and whose record cannot be read is taken as local unless
+  it has `network: true`.
 - Claude Code, Codex, Grok and agy leave a record Leg can read. An agent of your
   own does not: its card always waits for you when it stops early, and its
   terminal hands off with a warning to the next agent. The warning is advice: if

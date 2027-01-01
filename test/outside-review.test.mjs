@@ -272,6 +272,16 @@ test('an agent nobody could read stays unread after the next hand-off, until a p
   assert.deepEqual(terminalOutside(term({ transcript_path: clean, outside: unsure })).unsure, ['node sync.js'])
 })
 
+test('a terminal asks about a command Leg cannot judge when nobody saw the end of it', () => {
+  const open = terminalOutside(term({ transcript_path: keep('open-unknown', use('a', 'node sync.js')) }))
+  assert.deepEqual(open.ask.map((c) => [c.what, c.state]), [['node sync.js', 'unfinished']])
+  const told = terminalNotes({ ...open, found: { happened: 'no' }, answers: [{ what: 'node sync.js', happened: 'no', evidence: 'nothing there' }] })
+  assert.match(told, /nothing there/)
+  assert.doesNotMatch(told, /cannot tell/, 'an answered question is not asked again')
+  const ended = terminalOutside(term({ transcript_path: keep('ended-unknown', use('a', 'node sync.js'), result('a')) }))
+  assert.deepEqual(ended.ask, [], 'one that came back is for the next agent to read about, not to wait for')
+})
+
 test('a card made from a terminal asks about the agent nobody could read, two agents ago', async () => {
   const sid = newSessionId('claude')
   createSession({ id: sid, agent: 'claude', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })

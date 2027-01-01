@@ -252,7 +252,7 @@ async function runLeg(card, station, worktree) {
   if (entry.mode) args.push('--mode', entry.mode)
   if (entry.maxTurns) args.push('--max-turns', String(entry.maxTurns))
   if (entry.model) args.push('--model', String(entry.model))
-  if (entry.network) args.push('--network', '1')
+  if (entry.network !== undefined) args.push('--network', entry.network ? '1' : '0')
   const extraEnv = {}
   if (entry.fakeMode) {
     // "a;b;c" = one mode per landing attempt (demo: break-test on the first run, fix-test after the bounce)

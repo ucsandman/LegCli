@@ -612,7 +612,7 @@ reads the record the earlier agent's own client kept of its calls
 | only reads | `gh pr view`, `curl` without a body, a web search | the same |
 | safe to repeat | a plain `git push` | the same |
 | changes something outside | `gh pr create`, `npm publish`, a `POST`, a message sent | Leg waits for you |
-| cannot be judged | a script of your own | Leg waits if the step has `network: true` |
+| cannot be judged | a script of your own | Leg waits for you, unless the step says `network: false` |
 
 This holds however the work came back: a usage limit, an early stop, a crash, a
 failed test that sends a card back, and every button.
@@ -621,13 +621,21 @@ Leg reads into pipes, blocks, wrappers and the commands git is asked to run. Wha
 it shows of a command leaves out its data: an address is shown by its host
 alone, because the rest of it can be a key.
 
+`network: false` in a chain entry is you saying that the step stays on this
+machine. Leg then takes your word for the commands it cannot judge. A change it
+does know still waits. For Codex the same setting also asks its sandbox to block
+the network; Claude Code, Grok and agy are not restricted by it. Without the
+setting a script of your own pauses the card when its step has to run again.
+
 **A card** waits as paused when any earlier agent on the step changed something
 outside, finished or not. If the record cannot be read, or a line of it was cut
 off, a step with `network: true` and a step that stopped early both wait. A card
 also waits while an earlier agent is still alive, so two never work on one step.
 
 **A terminal** waits when a change has no recorded result, came back with an
-error, or was left running in the background. A change that did finish is listed
+error, or was left running in the background, and when a command Leg cannot judge
+has no recorded result. One that came back with an error is named to the next
+agent, which is told to check before it runs that again. A change that did finish is listed
 for the next agent as done. If the record cannot be read, the next agent is told
 so and told to ask you, and with auto-approve on, where it would not ask, the
 terminal waits. That stays true at every later hand-off until you have answered.

@@ -810,6 +810,8 @@ function callsOf(card, run) {
 const STATE_WORDS = { finished: 'finished', failed: 'came back with an error', unfinished: 'has no recorded result' }
 
 const shown = (c) => ({ kind: c.kind, what: c.what, state: c.state, at: c.at })
+// a change Leg knows is what the question names first
+const worstFirst = (calls) => [...calls].sort((a, b) => (b.kind === 'write') - (a.kind === 'write'))
 
 // Could starting this step again repeat something outside this machine?
 // → { possible, why, looked, calls }. `looked` is how many calls the answer
@@ -821,11 +823,11 @@ export function outsideOf(card, run) {
   if (run.status === 'failed' && !run.agent_pid) return clean(0) // the agent was never started
   const calls = callsOf(card, run)
   const again = done ? ', and the step already finished once, so running it again could repeat that' : ''
-  const open = (calls ?? []).filter((c) => c.kind === 'write' || (run.network && c.kind === 'unknown'))
+  const open = worstFirst((calls ?? []).filter((c) => c.kind === 'write' || (c.kind === 'unknown' && !run.stays_here)))
   if (calls && !calls.partial && !open.length) return clean(calls.length)
   if (open.length) {
     const [first] = open
-    const says = first.kind === 'write' ? `ran "${first.what}", which ${STATE_WORDS[first.state]}` : `had network access and ran "${first.what}", which Leg cannot judge`
+    const says = first.kind === 'write' ? `ran "${first.what}", which ${STATE_WORDS[first.state]}` : `ran "${first.what}", which Leg cannot judge`
     return { possible: true, looked: calls.length, calls: open.slice(0, 20).map(shown), why: `its agent ${says}${open.length > 1 ? `, and ${open.length - 1} more like it` : ''}${again}` }
   }
   if (run.network) return { possible: true, looked: null, calls: [], why: done ? 'its agent had network access and already finished once, so running it again could repeat what it did outside' : 'its agent had network access and did not finish, so what it did outside is unknown' }
@@ -992,7 +994,8 @@ export function terminalOutside(s) {
   const calls = terminalCalls(s) ?? (neverAsked(s) ? [] : null)
   const writes = (calls ?? []).filter((c) => c.kind === 'write')
   // the same command, run again to the end, is how an agent recovers from an error
-  const open = writes.filter((c, i) => c.state === 'unfinished' || (c.state === 'failed' && !writes.slice(i + 1).some((d) => d.key === c.key && d.state === 'finished')))
+  const open = worstFirst((calls ?? []).filter((c, i) => (['write', 'unknown'].includes(c.kind) && c.state === 'unfinished')
+    || (c.kind === 'write' && c.state === 'failed' && !calls.slice(i + 1).some((d) => d.kind === 'write' && d.key === c.key && d.state === 'finished'))))
   const list = (cs) => [...new Set(cs.map((c) => c.what))]
   const before = s.outside && !s.outside.found ? s.outside : null
   return {
@@ -1028,11 +1031,12 @@ export function recordTerminalFound(id, answer, actor) {
 export function terminalNotes(o) {
   if (!o) return ''
   const quoted = (list) => list.map((w) => `"${w}"`).join(', ')
+  const unsure = o.unsure.filter((w) => !(o.found && o.ask.some((c) => c.what === w)))
   const lines = [
     o.done.length ? `- These already ran outside this machine, and finished: ${quoted(o.done)}. Do not run them again.` : null,
     ...o.answers.map(answerLine),
     unreadable(o) && !o.found ? `- Leg could not read what ${unreadable(o)} did outside this machine. Before you run anything that changes something there (a pull request, a release, a message, a payment), look whether it is already there and ask the person.` : null,
-    o.unsure.length ? `- Leg cannot tell what these did, and they have no clean result: ${quoted(o.unsure)}. Check before you run one again.` : null,
+    unsure.length ? `- Leg cannot tell what these did, and they have no clean result: ${quoted(unsure)}. Check before you run one again.` : null,
   ].filter(Boolean)
   return lines.length ? `## Outside this machine\n\n${lines.join('\n')}` : ''
 }

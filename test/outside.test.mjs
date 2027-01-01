@@ -214,6 +214,35 @@ test('a network step whose record shows only reads and repeatable calls hands of
   assert.equal(readRuns(id)[0].outside.looked, 3, 'and it says how many calls it judged')
 })
 
+test('a command Leg cannot judge pauses a step that says nothing about the network, however it ended', async () => {
+  for (const [end, pipeline, flags] of [
+    ['its limit', build(codexLeg([cmd('npm test'), cmd('node sync.js')]), { adapter: 'fake-claude' }), {}],
+    ['a command with no result', build(codexLeg([cmd('node sync.js', { status: 'in_progress', exit_code: null })]), { adapter: 'fake-claude' }), {}],
+    ['a failed command', build(codexLeg([cmd('node sync.js', { status: 'failed', exit_code: 1 })]), { adapter: 'fake-claude' }), {}],
+  ]) {
+    const id = await card(pipeline, flags)
+    assert.equal((await runCard(id)).status, 'paused', end)
+    assert.equal(launched(id), 1, end)
+    assert.match((await standing(readCard(id))).why, /ran "node sync\.js", which Leg cannot judge/, end)
+  }
+})
+
+test('"network: false" is a person saying the step stays here: what Leg cannot judge no longer pauses it', async () => {
+  const id = await card(build(codexLeg([cmd('npm test'), cmd('node sync.js')], { network: false }), { adapter: 'fake-claude' }))
+  assert.equal((await runCard(id)).status, 'done')
+  assert.equal(launched(id), 2)
+  assert.equal(readRuns(id)[0].stays_here, true, 'and the run says on whose word')
+  assert.equal(readRuns(id)[1].stays_here, undefined, 'which is not carried over to the next agent')
+})
+
+test('"network: false" does not cover a change Leg knows, or an agent whose record is gone', async () => {
+  const id = await card(build(codexLeg([cmd('gh pr create --title x')], { network: false }), { adapter: 'fake-claude' }))
+  assert.equal((await runCard(id)).status, 'paused')
+  assert.equal(launched(id), 1)
+  const lost = { run: 1, adapter: 'claude', session_id: 'f0000000-0000-4000-8000-000000000001', outcome: 'limit', station: 'build', stays_here: true }
+  assert.equal(outsideOf({ card_id: 'card-x', station: 'build', leg: 0, pipeline: build({ adapter: 'claude', network: false }) }, lost).possible, true)
+})
+
 test('one call it cannot vouch for is enough to pause, and the call is named without its secret', async () => {
   for (const [c, extra] of [['gh pr create --title x', {}], ['node sync.js', { network: true }], ['curl -X POST https://a.example.com -H "x-api-key: sk-abcdefgh12345678"', {}]]) {
     const id = await card(build(codexLeg([cmd('npm test'), cmd(c)], extra), { adapter: 'fake-claude' }))

@@ -202,6 +202,7 @@ function legOpts(args) {
   if (args['session-id']) opts.sessionId = args['session-id']
   if (args.model) opts.model = args.model
   if (args.network === '1' || args.network === 'true') opts.network = true
+  if (args.network === '0' || args.network === 'false') opts.network = false
   return opts
 }
 
@@ -259,7 +260,7 @@ async function main() {
     const leg = parseInt(args.leg ?? '', 10)
     writeRun(id, n, {
       card_id: id, run: n, station: args.station ?? null, leg: Number.isInteger(leg) ? leg : null, session_id: opts.sessionId ?? null, adapter: adapterName, mode: opts.mode ?? null,
-      max_turns: opts.maxTurns ?? null, model: opts.model ?? null, resume: opts.resume ?? null, network: Boolean(opts.network), cwd,
+      max_turns: opts.maxTurns ?? null, model: opts.model ?? null, resume: opts.resume ?? null, network: Boolean(opts.network), ...(opts.network === false ? { stays_here: true } : {}), cwd,
       status: 'launching', supervisor_pid: null, agent_pid: null,
       driver_pid: Number.isInteger(driverPid) ? driverPid : null,
       started_at: now(), outcome: null,
