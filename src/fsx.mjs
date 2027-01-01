@@ -76,7 +76,7 @@ export function withFileLock(lockPath, fn, { retries = 60, waitMs = 20, staleMs 
 // and any write in between makes a different one.
 export const contentHash = (obj) => createHash('sha256').update(JSON.stringify(obj)).digest('hex')
 
-export function writeJsonAtomic(file, obj) {
+export function writeJsonAtomic(file, obj, { strict = false } = {}) {
   const text = JSON.stringify(obj, null, 2) + '\n'
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
   writeFileSync(tmp, text)
@@ -90,5 +90,6 @@ export function writeJsonAtomic(file, obj) {
     }
   }
   try { unlinkSync(tmp) } catch {}
+  if (strict) throw new Error('Could not atomically replace the ownership record')
   writeFileSync(file, text)
 }

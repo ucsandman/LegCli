@@ -15,7 +15,7 @@
 // What this cannot see: a command it takes for harmless and that is not, such as
 // a test that posts somewhere. docs/hub.md lists it with the others.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { uptime } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { homeFor } from './accounts.mjs'
@@ -24,6 +24,7 @@ import { stationIndex } from './pipeline.mjs'
 import { staysHere } from './preferences.mjs'
 import { scrub } from './redact.mjs'
 import { updateRun } from './runner.mjs'
+import { runOwner } from './ownership.mjs'
 import { appendEvent, isActive, listSessions, readSession, updateSession } from './sessions.mjs'
 import { cardDir, ledgerAppend, ledgerUpdate, readCard, readRuns } from './store.mjs'
 import { historyFile, sameDir } from './taps/agy.mjs'
@@ -1051,6 +1052,7 @@ const worstFirst = (calls) => [...calls].sort((a, b) => (b.kind === 'write') - (
 // → { possible, why, looked, calls }. `looked` is how many calls the answer
 // rests on, and null means there was no record and the answer is only a rule.
 export function outsideOf(card, run) {
+  if (run.status === 'uncertain') return { possible: true, looked: null, calls: [], why: run.reason || 'The launch outcome is unknown.' }
   const outcome = run.outcome ?? run.verdict?.outcome ?? null
   const done = outcome === 'completed'
   const clean = (looked) => ({ possible: false, why: null, looked, calls: [] })
@@ -1070,17 +1072,19 @@ export function outsideOf(card, run) {
   return { possible: true, looked: null, calls: [], why: 'its agent stopped early and Leg cannot read its record, so what it did outside is unknown' }
 }
 
-const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true } catch { return false } }
+const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true } catch (err) { return err.code !== 'ESRCH' } }
 // Nothing is settled about a run whose agent still works, whatever was written
 // down about it. A pid from before the last restart belongs to somebody else now,
 // and so may the pid of a run whose end was seen. One that would not die has no outcome.
 const endSeen = (r) => r.status === 'exited' || (r.status === 'failed' && Boolean(r.ended_at)) || (r.status === 'killed' && Boolean(r.outcome))
-export const agentAlive = (r) => !endSeen(r) && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000) && pidAlive(r.agent_pid)
+export const agentAlive = (r) => !endSeen(r) && Boolean(r.agent_pid) && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000)
+  && !['gone', 'reused'].includes(runOwner(r, 'agent'))
 // Which rules a written verdict was made with. Raise it when a command can be
 // judged differently, and what an older Leg wrote down is worked out again.
 export const RULES = 3
 const seen = new Map() // a run that ended does not change, and the board asks often
 function outsideNow(card, run) {
+  if (run.unread || run.status === 'uncertain') return outsideOf(card, run)
   if (run.outside?.rules === RULES) return run.outside
   const key = `${card.card_id}/${run.run}/${run.updated_at ?? ''}`
   if (!seen.has(key)) { if (seen.size > 2000) seen.clear(); seen.set(key, outsideOf(card, run)) }
@@ -1102,7 +1106,7 @@ export function lookFirst(card, { runs = readRuns(card.card_id) } = {}) {
   const asked = openTerminals(card).map(terminalQuestion).filter(Boolean)
   const questions = [...asked, ...runs.filter((r, i) => {
     if (r.found) return false
-    if (['launching', 'running'].includes(r.status) && pidAlive(r.supervisor_pid)) return false // still going: Leg attaches to it
+    if (['launching', 'running'].includes(r.status) && runOwner(r, 'supervisor') === 'live') return false
     if ((r.outcome ?? r.verdict?.outcome) !== 'completed') return true
     // finished, and its verdict is still on its way to the card: nothing is started again
     if (i === runs.length - 1 && (!r.settled_at || (r.verdict && card.applied_run !== r.run && r.verdict.station === card.station && r.verdict.leg === card.leg))) return false
@@ -1136,8 +1140,8 @@ export function recordFound(id, answer, actor) {
   const saw = answered(answer)
   const card = readCard(id)
   if (!card) throw new FoundError(`card not found: ${id}`)
-  const open = lookFirst(card)
   const runs = readRuns(id)
+  const open = lookFirst(card, { runs })
   for (const { run, terminal } of open) {
     if (terminal) {
       const s = readSession(terminal)
@@ -1145,8 +1149,9 @@ export function recordFound(id, answer, actor) {
       continue
     }
     const r = runs.find((x) => x.run === run)
+    if (!r || ['launching', 'running', 'uncertain'].includes(r.status)) throw new FoundError('The executor may still be working. Confirm it stopped before recording an answer.')
     if (agentAlive(r)) throw new FoundError(`The agent of run ${run} (process ${r.agent_pid}) is still running, so this can still change. End it first.`)
-    if (r.unread && r.unread !== 'broken') throw new FoundError(`The record of run ${run} cannot be read (${r.unread}), so an answer cannot be saved on it. Close what holds the file and try again.`)
+    if (r.unread && !['broken', 'missing'].includes(r.unread)) throw new FoundError(`The record of run ${run} cannot be read (${r.unread}), so an answer cannot be saved on it. Close what holds the file and try again.`)
   }
   if (!open.length) return []
   // the ledger first: it refuses text that holds a secret, and then nothing is recorded
@@ -1163,9 +1168,17 @@ export function recordFound(id, answer, actor) {
   return open.filter((r) => {
     if (r.terminal) return true
     let mine = false
-    // half a record says nothing any more, so the answer takes its place
-    const broken = runs.find((x) => x.run === r.run).unread === 'broken'
-    updateRun(id, r.run, (cur) => { if ((!cur && !broken) || cur?.found) return null; mine = true; return { ...(cur ?? { run: r.run, status: 'failed', ended_at: at, settled_at: at }), found } })
+    const snapshot = runs.find((x) => x.run === r.run)
+    updateRun(id, r.run, (cur) => {
+      const latest = readRuns(id).find((x) => x.run === r.run)
+      if (!latest || contentHash(latest) !== contentHash(snapshot) || cur?.found) throw new FoundError('The run changed. Review the current evidence first.')
+      if (snapshot.unread === 'broken') {
+        const dir = join(cardDir(id), 'runs', String(r.run))
+        copyFileSync(join(dir, 'run.json'), join(dir, 'run.broken.' + Date.now() + '.json'), constants.COPYFILE_EXCL)
+      }
+      mine = true
+      return { ...(cur ?? { card_id: id, run: r.run, status: 'failed', receipt_problem: snapshot.unread, ended_at: at, settled_at: at }), found }
+    })
     return mine
   }).map((r) => r.name)
 }

@@ -48,6 +48,15 @@ export function listSessions() {
 
 export function isActive(s) { return ACTIVE.includes(s?.status) }
 
+// All card execution paths must respect the same checkout holder.
+export function heldByLiveTerminal(card) {
+  const ids = [...(card?.worktree_adopted && card.lineage?.from ? [card.lineage.from] : []), ...Object.keys(card?.terminals ?? {})]
+  return ids.find((id) => {
+    const session = readSession(id)
+    return !session || isActive(session)
+  }) ?? null
+}
+
 // The checkout this session's files live in: its own worktree when Leg gave
 // it one (repo stays the main checkout, for grouping and landing), else the repo.
 export function workRoot(s) { return s?.worktree?.path ?? s?.repo ?? s?.cwd ?? null }
