@@ -10,7 +10,7 @@ import { contentHash } from '../fsx.mjs'
 import { readCard } from '../store.mjs'
 import { treeOf } from '../artifact.mjs'
 import { readSession } from '../sessions.mjs'
-import { recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
+import { carriesOn, recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
 import { standing } from '../project.mjs'
 import leg, { cardRevision, foundRevision, terminalRevision } from './adapters/leg.mjs'
 import dashclaw from './adapters/dashclaw.mjs'
@@ -165,5 +165,5 @@ export async function answerFound(eventId, revision, answer, actor) {
   if (typeof revision !== 'string' || foundRevision(card, look) !== revision) throw new StaleApproval('This card changed after the page showed it. Nothing was recorded; read it again first.')
   if (!recordFound(id, answer, actor).length) throw new StaleApproval('Somebody else answered this a moment ago. Nothing was recorded.')
   const now = readCard(id)
-  return now.status === 'paused' ? humanAction(id, 'resume', {}, actor) : now
+  return carriesOn(now) ? humanAction(id, 'resume', {}, actor) : now
 }

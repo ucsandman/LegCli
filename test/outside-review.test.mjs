@@ -1,0 +1,300 @@
+// Ways around the outside gate that an independent review found, each one
+// reproduced here before it was fixed: writes that were judged harmless, text
+// that showed a secret, records that were not whole, and answers that started
+// more than they should. Fake agents and throwaway homes only.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { asUser, initRepo, makeHome } from './helpers.mjs'
+
+const HOME = makeHome()
+process.env.LEG_HOME = HOME
+process.env.BATON_HOME = HOME
+process.env.LEG_QUIET = '1'
+process.env.LEG_POLL_MS = '100'
+process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'claude-home-'))
+
+const { callsIn, commandKind, judgeCommand, judgeTool, keepTerminals, lookFirst, outsideOf, recordFound, terminalNotes, terminalOutside, toolKind } = await import('../src/outside.mjs')
+const { createCard } = await import('../src/cards.mjs')
+const { humanAction, runCard } = await import('../src/orchestrator.mjs')
+const { ledgerUpdate, readCard, readRuns } = await import('../src/store.mjs')
+const { createSession, newSessionId, updateSession } = await import('../src/sessions.mjs')
+const { updateRun } = await import('../src/runner.mjs')
+const { heldByLiveTerminal } = await import('../src/scheduler.mjs')
+const { answerFound } = await import('../src/hub/inbox.mjs')
+const { legEvents } = await import('../src/hub/adapters/leg.mjs')
+
+const WES = { type: 'human', id: 'wes' }
+const SEEN = { happened: 'yes', evidence: 'https://example.invalid/post/1 shows it once' }
+const repo = initRepo('outside-review-')
+const build = (...chain) => [{ name: 'build', kind: 'agent', chain }]
+const is = (kind, ...cmds) => { for (const c of cmds) assert.equal(commandKind(c), kind, c) }
+let n = 0
+async function held(mode = 'limit') {
+  const slug = `r${++n}`
+  const { card_id: id } = await createCard({ task: slug, repo, slug, chain: 'fake-claude', pipeline: build({ adapter: 'fake-claude', network: true, fakeMode: mode }, { adapter: 'fake-codex' }), leases: [`docs/${slug}.md`], queue: true })
+  await runCard(id)
+  return id
+}
+const rowOf = async (id) => (await legEvents({ sessions: [], cards: [readCard(id)], landings: [], now: Date.now() }))[0]
+
+// ---- what a command does ------------------------------------------------------
+test('a name or a flag value that looks like a read verb does not hide what the command does', () => {
+  is('write', 'aws --profile dev ec2 terminate-instances --instance-ids i-1', 'kubectl --context dev delete deployment api', 'kubectl -n test delete pod api-1', 'kubectl --context dev drain node-1',
+    'az group delete --name test --yes', 'vercel rm test --yes', 'aws logs put-retention-policy', 'stripe events resend evt_1', 'heroku ps:scale web=1', 'terraform test', 'gh label clone a/b',
+    'gh api repos/a/b/releases/1 -XDELETE', 'gh api -X=POST repos/a/b', 'gh api graphql -F query=@m.graphql', 'gh api graphql -f query="$Q"',
+    'irm https://a.example.com -Method:Post', 'irm https://a.example.com -Me Post', 'irm @params', 'curl -d x=1 api.example.com/charge http://localhost', 'curl -d x=1 http://localhost:80@a.example.com/')
+  is('write', 'psql -h db.prod -c "select 1" -c "delete from users"', 'psql -h db.prod -f wipe.sql -c "select 1"', 'psql -h db.prod -c "select 1; drop table a"')
+})
+
+test('a write inside a block, behind another program or on a remote host is seen', () => {
+  is('write', 'Get-Content a | ForEach-Object { gh pr create }', 'ls | % {gh issue create}', 'Start-Job { npm publish }', 'if ($x) { npm publish }',
+    'git rebase -x "npm publish" main', 'git rebase --exec="npm publish" main', 'git submodule foreach "git push --force"', 'git bisect run ./publish.sh', 'git -c "alias.x=!npm publish" x', 'git svn dcommit', 'git subtree push --prefix a origin b',
+    'op run -- npm publish', 'setsid npm publish', 'mise exec -- npm publish', 'flock /tmp/l npm publish', 'watch -n 5 gh pr comment 1 -b x', 'concurrently "npm test" "npm publish"', 'Start-Process -FilePath gh -ArgumentList "pr","create"',
+    '& $gh pr create', '$(which gh) pr create', 'echo npm publish | sh', 'cat scripts/publish.sh | bash', 'make apply', 'npm run db:push', 'npm run deployProd')
+  is('write', 'PGHOST=db.prod psql -c "delete from a"', 'export PGHOST=db.prod; psql -c "delete from a"', 'psql -hdb.prod -c "delete from a"', 'docker -H ssh://prod rm -f web', 'docker --context prod rm -f web', 'DOCKER_HOST=ssh://prod docker rm -f web')
+  is('write', 'python -c "import stripe; stripe.Charge.create(amount=100)"', 'node -e "require(\'@slack/web-api\').chat.postMessage({})"')
+})
+
+test('a PowerShell path that ends in a backslash does not swallow the rest of the line', () => {
+  is('write', 'cd "C:\\repo\\"; gh pr create', 'Set-Location "C:\\proj\\"; git push --force')
+  assert.equal(toolKind('PowerShell', { command: 'cd "C:\\repo\\"; npm publish' }), 'write')
+  assert.equal(toolKind('PowerShell', { command: 'cd "C:\\repo\\"; npm test' }), 'local')
+  assert.equal(toolKind('Bash', { command: 'echo "say \\"hi\\"; npm publish"' }), 'local', 'in bash the quote is escaped')
+  assert.equal(toolKind('PowerShell', { command: 'git commit -m @\'\nit\'s done; npm publish\n\'@' }), 'local', 'a here-string is text')
+})
+
+test('everyday commands still hand off by themselves', () => {
+  assert.notEqual(commandKind('python -c "import sys; sys.path.insert(0, \'.\'); import mine; d = {}; d.update(a=1); mine.go()"'), 'write', 'a list and a dict are not a service')
+  is('read', 'kubectl get pods -n test', 'kubectl rollout status deploy/api', 'aws s3 ls', 'aws --profile dev ec2 describe-instances', 'gcloud compute instances list', 'az vm list', 'vercel logs my-app', 'vercel env ls', 'helm list',
+    'gh api graphql -f query=\'query { viewer { login } }\'', 'gh api repos/a/b --method GET', 'gh pr checks 4', 'gh run watch 1', 'psql -h db.prod -c "select 1"', 'psql -h db.prod -tAc "select count(*) from a"', 'docker -H ssh://prod ps', 'irm https://a.example.com')
+  is('local', 'Get-ChildItem | ForEach-Object { $_.Name }', 'git submodule foreach "git status"', 'git rebase main', 'echo {a,b}', 'git show "HEAD@{1}"', 'find . -name x -exec rm {} \\;', 'python -c "import json; print(json.dumps({}))"',
+    'curl -d @x.json http://localhost:3000/api -o out.json', 'psql -h localhost -c "delete from a"', 'for f in a b; do echo $f; done', 'f() { ls; }; f', 'awk \'{ print $1 }\' a.txt', 'grep -rn "gh pr create" src', 'setsid npm test')
+})
+
+test('a tool is harmless only when nothing in its name can act', () => {
+  for (const t of ['find_one_and_destroy', 'search_and_book', 'list_and_purge', 'search_and_replace', 'find_and_click', 'resolve_comment']) assert.equal(toolKind(`mcp__x__${t}`, {}), 'write', t)
+  for (const t of ['get_issue', 'policies_list', 'resolve-library-id', 'sequentialthinking']) assert.equal(toolKind(`mcp__x__${t}`, {}), 'read', t)
+  assert.equal(toolKind('mcp__db__query', { sql: 'delete from a' }), 'write')
+  assert.equal(toolKind('mcp__db__query', { sql: 'select 1' }), 'read')
+  assert.equal(toolKind('mcp__db__query'), 'write', 'what it was asked is not in the record')
+  assert.equal(toolKind('mcp__docs__query-docs', { query: 'how to create a table' }), 'read')
+  assert.equal(toolKind('SendMessage', { to: 'helper' }), 'local', 'a message between agents of the same session')
+})
+
+// ---- what is shown ----------------------------------------------------------------
+test('what is shown of a command never holds the part that could be a secret', () => {
+  const told = (c) => judgeCommand(c).what
+  for (const [c, secret] of [
+    ['curl -X POST https://hooks.example.com/services/private-part -d hi', 'private-part'], ['curl -d x hooks.example.com/bot1:private-part/send', 'private-part'],
+    ['mysql -h db.prod -pprivate -e "drop table a"', 'private'], ['mysql -h db.prod -pabc -e "drop table a"', 'abc'], ['vercel env add NAME production --value private-part', 'private-part'],
+    ['gh secret set TOKEN --body=private-part', 'private-part'], ['scp a.txt me:private-part@host.example.com:/srv', 'private-part'], ['aws configure set secret abcdefghij0123456789abcd', 'abcdefghij0123456789abcd'],
+  ]) assert.ok(!told(c).includes(secret), told(c))
+  assert.match(told('curl -X POST https://hooks.example.com/services/private-part'), /^curl -X POST https:\/\/hooks\.example\.com/)
+  assert.equal(told('gh release create v1.4.0 --notes x'), 'gh release create v1.4.0 --notes')
+  assert.equal(told('git push --force origin main'), 'git push --force origin main')
+  assert.equal(told('vercel --prod'), 'vercel --prod')
+})
+
+// ---- a record that is not whole --------------------------------------------------
+const now = () => new Date().toISOString()
+const use = (id, command, at = now()) => JSON.stringify({ type: 'assistant', timestamp: at, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })
+const result = (id, at = now()) => JSON.stringify({ type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+const store = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'x')
+mkdirSync(store, { recursive: true })
+const keep = (name, ...lines) => { const f = join(store, `${name}.jsonl`); writeFileSync(f, lines.join('\n')); return f }
+const cardX = { card_id: 'card-x', station: 'build', leg: 0, pipeline: build({ adapter: 'claude' }) }
+
+test('a line nobody can read may be the one that matters, so the record is not called clean', () => {
+  const id = '0b0e0c52-9f5e-4a53-8f0e-1f1f6f1f0002'
+  const run = { run: 1, adapter: 'claude', session_id: id, outcome: 'failed', station: 'build', network: true }
+  keep(id, use('a', 'npm test'), result('a'))
+  assert.equal(outsideOf(cardX, run).possible, false)
+  keep(id, use('a', 'npm test'), result('a'), use('b', 'gh pr create').slice(0, -12))
+  assert.deepEqual([outsideOf(cardX, run).possible, outsideOf(cardX, run).looked], [true, null])
+  for (const agent of ['claude', 'codex', 'grok']) assert.equal(callsIn(agent, '{"type":"x"}\n{"type":"resp').partial, true, agent)
+  assert.ok(!callsIn('codex', 'a warning in plain words\n{"type":"thread.started"}').partial, 'words of the program itself are not a torn line')
+})
+
+test('grok: only a command that ended with exit 0 is finished', () => {
+  const of = (content, command = 'npm publish') => callsIn('grok', [{ type: 'assistant', tool_calls: [{ id: '1', name: 'run_terminal_command', arguments: JSON.stringify({ command }) }] }, { type: 'tool_result', tool_call_id: '1', content }].map((j) => JSON.stringify(j)).join('\n')).map((c) => c.state)
+  assert.deepEqual(of('exit: 0\npublished'), ['finished'])
+  assert.deepEqual(of('exit: 1\nerr'), ['failed'])
+  assert.deepEqual(of('Command moved to background'), ['unfinished'])
+  assert.deepEqual(of('Error: command timed out'), ['unfinished'])
+})
+
+test('a command that codex builds inside a script is not read as local', () => {
+  const of = (input) => callsIn('codex', JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: '9', input } })).map((c) => c.kind)
+  assert.deepEqual(of('const c="npm publish"; await tools["exec_command"]({cmd:c})'), ['write'])
+  assert.deepEqual(of('await tools.exec_command({cmd:"gh pr " + verb})'), ['unknown'])
+  assert.deepEqual(of('await tools.exec_command({cmd:"npm test"})'), ['local'])
+})
+
+// ---- terminals ----------------------------------------------------------------------
+const term = (extra) => ({ agent: 'claude', account: 'default', cwd: repo, turns: 3, leg_turns: 0, leg_started_at: new Date(Date.now() - 1000).toISOString(), transcript_path: null, limit: null, ...extra })
+
+test('a conversation left with /clear still counts, and one whose record is gone is not forgotten', () => {
+  const first = keep('first', use('a', 'gh pr create'))
+  const second = keep('second', use('b', 'npm test'), result('b'))
+  const at = now()
+  const s = term({ transcript_path: second, agent_sessions: [{ agent: 'claude', agent_session_id: 'one', transcript_path: first, at }, { agent: 'claude', agent_session_id: 'two', transcript_path: second, at }] })
+  assert.match(terminalOutside(s).ask[0]?.what ?? '', /gh pr create/)
+  s.agent_sessions[0].transcript_path = join(store, 'never-written.jsonl')
+  assert.equal(terminalOutside(s).looked, 1, 'claude writes a file at the first question, so nobody asked that one anything')
+  s.agent_sessions[0].transcript_path = join(store, 'no such folder', 'gone.jsonl')
+  assert.equal(terminalOutside(s).looked, null)
+  s.agent_sessions[0].at = new Date(Date.now() - 60000).toISOString()
+  assert.equal(terminalOutside(s).looked, 1, 'one from before this agent started is not its own')
+})
+
+test('codex: a conversation begun with /new in the same folder is read too', async () => {
+  const user = mkdtempSync(join(tmpdir(), 'codex-new-'))
+  const was = process.env.CODEX_HOME
+  process.env.CODEX_HOME = join(user, '.codex')
+  const d = new Date()
+  const day = join(user, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+  mkdirSync(day, { recursive: true })
+  const meta = (id, cwd) => JSON.stringify({ type: 'session_meta', timestamp: now(), payload: { id, cwd, timestamp: now() } })
+  const call = (cmd, output) => [{ type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd }), call_id: '1' }, ...(output ? [{ type: 'function_call_output', call_id: '1', output }] : [])].map((payload) => JSON.stringify({ type: 'response_item', timestamp: now(), payload }))
+  const write = (id, cwd, ...lines) => { const f = join(day, `rollout-${id}.jsonl`); writeFileSync(f, [meta(id, cwd), ...lines].join('\n')); return f }
+  try {
+    const one = write('one', repo, ...call('npm test', 'Process exited with code 0'))
+    const s = term({ agent: 'codex', transcript_path: one })
+    write('elsewhere', join(user, 'other'), ...call('npm publish'))
+    assert.deepEqual([terminalOutside(s).looked, terminalOutside(s).ask], [1, []])
+    const two = write('two', repo, ...call('gh pr create'))
+    assert.match(terminalOutside(s).ask[0]?.what ?? '', /gh pr create/)
+    // another terminal of Leg's in the same folder answers for its own
+    const other = newSessionId('codex')
+    createSession({ id: other, agent: 'codex', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })
+    updateSession(other, { agent_session_id: 'two', transcript_path: two })
+    assert.deepEqual(terminalOutside({ ...s, session_id: 'session-mine' }).ask, [])
+  } finally { if (was === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = was }
+})
+
+test('an agent nobody could read stays unread after the next hand-off, until a person answers', () => {
+  const clean = keep('clean', use('a', 'npm test'), result('a'))
+  const first = terminalOutside(term({ agent: 'grok', cwd: join(repo, 'nowhere') }))
+  assert.equal(first.looked, null)
+  const second = terminalOutside(term({ transcript_path: clean, outside: first }))
+  assert.equal(second.looked, 1)
+  assert.deepEqual(second.unread, ['grok'])
+  assert.match(terminalNotes(second), /could not read what grok did/)
+  assert.deepEqual(terminalOutside(term({ transcript_path: clean, outside: second })).unread, ['grok'], 'and after the one after that')
+  assert.deepEqual(terminalOutside(term({ transcript_path: clean, outside: { ...first, found: { happened: 'no' } } })).unread, [])
+  const unsure = terminalOutside(term({ transcript_path: keep('unsure', use('a', 'node sync.js')) }))
+  assert.deepEqual(unsure.unsure, ['node sync.js'])
+  assert.deepEqual(terminalOutside(term({ transcript_path: clean, outside: unsure })).unsure, ['node sync.js'])
+})
+
+test('a card made from a terminal asks about the agent nobody could read, two agents ago', async () => {
+  const sid = newSessionId('claude')
+  createSession({ id: sid, agent: 'claude', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })
+  updateSession(sid, { ...term({ transcript_path: keep('later', use('a', 'npm test'), result('a')) }), outside: terminalOutside(term({ agent: 'grok', cwd: join(repo, 'nowhere') })), status: 'ended' })
+  const { card_id: id } = await createCard({ task: 'after two', repo, slug: 'after-two', chain: 'fake-claude', leases: ['docs/after.md'], queue: true })
+  ledgerUpdate(id, { patch: { lineage: { from: sid } } })
+  assert.equal((await runCard(id)).status, 'paused')
+  assert.match(lookFirst(readCard(id))[0].why, /cannot read what grok did/)
+})
+
+test('the record of the agent before is not read as this one, and its older calls are not this one\'s', () => {
+  const f = keep('before', use('a', 'gh pr create', new Date(Date.now() - 60000).toISOString()), use('b', 'npm test'), result('b'))
+  assert.equal(terminalOutside(term({ transcript_path: f, leg_before: f })).looked, null)
+  const mine = terminalOutside(term({ transcript_path: f }))
+  assert.deepEqual([mine.looked, mine.ask], [1, []], 'the pull request was the agent before')
+})
+
+// ---- what an answer starts ---------------------------------------------------------
+test('an answer carries on only a card that stopped for the question', async () => {
+  const asked = await held()
+  const e = await rowOf(asked)
+  assert.equal(e.action.carries_on, true)
+  await answerFound(e.id, e.action.revision, SEEN, WES)
+  assert.equal(readCard(asked).status, 'queued')
+  for (const stop of ['pause', 'take_over']) {
+    const id = await held()
+    // a person stops it afterwards: paused by them, whatever it was paused for before
+    ledgerUpdate(id, { status: 'running' })
+    humanAction(id, stop, {}, WES)
+    const row = await rowOf(id)
+    assert.equal(row.action.carries_on, false, stop)
+    await answerFound(row.id, row.action.revision, SEEN, WES)
+    assert.equal(readCard(id).status, 'paused', `${stop}: the answer is kept and nothing is started`)
+    assert.equal(readRuns(id).length, 1)
+  }
+})
+
+test('while a terminal works on the card, its question can not be answered and nothing takes its place', async () => {
+  const id = await held()
+  const sid = newSessionId('claude')
+  createSession({ id: sid, agent: 'claude', account: 'default', cwd: repo, repo, branch: 'main', argv: [], chain: [], worktree: null, owner: 'wes' })
+  updateSession(sid, { ...term({ transcript_path: keep('over', use('a', 'npm test'), result('a')) }), pid: process.pid, status: 'running' })
+  ledgerUpdate(id, { patch: { terminals: { [sid]: {} } } })
+  const row = await rowOf(id)
+  assert.equal(row.action.carries_on, false)
+  await answerFound(row.id, row.action.revision, SEEN, WES)
+  assert.equal(readCard(id).status, 'paused', 'a person is working there')
+  assert.equal(heldByLiveTerminal(readCard(id)), sid, 'and the scheduler starts nobody beside them either')
+  // what it did is asked about when it ends, not settled while it can still change
+  assert.equal(keepTerminals(readCard(id)), null)
+  const unsettled = await held()
+  ledgerUpdate(unsettled, { patch: { terminals: { [sid]: {} } } })
+  updateSession(sid, { transcript_path: keep('over', use('a', 'gh pr create')) })
+  assert.throws(() => recordFound(unsettled, SEEN, WES), /still working/)
+  updateSession(sid, { status: 'ended', pid: null })
+  assert.equal(heldByLiveTerminal(readCard(id)), null, 'until it ends')
+  assert.equal(recordFound(unsettled, SEEN, WES).length, 2)
+})
+
+test('no agent starts while the one before it is still alive, whatever was written about it', async () => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
+  const slug = `r${++n}`
+  const { card_id: id } = await createCard({ task: slug, repo, slug, chain: 'fake-claude', pipeline: build({ adapter: 'fake-claude', fakeMode: 'limit' }, { adapter: 'fake-codex' }, { adapter: 'fake' }), leases: [`docs/${slug}.md`], queue: true })
+  try {
+    await runCard(id)
+    updateRun(id, 1, (r) => ({ ...r, status: 'orphaned', agent_pid: child.pid }))
+    const [q] = lookFirst(readCard(id))
+    assert.match(q?.why ?? '', /still running/)
+    const undated = readRuns(id).map((r) => ({ ...r, updated_at: undefined }))
+    assert.match(lookFirst(readCard(id), { runs: undated })[0]?.why ?? '', /still running/, 'with no time on it, it is not taken for an old one')
+    assert.throws(() => recordFound(id, SEEN, WES), /still running/)
+  } finally { const gone = new Promise((r) => child.once('exit', r)); child.kill(); await gone }
+  assert.deepEqual(lookFirst(readCard(id)), [], 'once it has ended, its local work asks nothing')
+})
+
+test('a step whose supervisor died waits for its agent to end, and is judged by all it did', async () => {
+  const slug = `r${++n}`
+  const { card_id: id } = await createCard({ task: slug, repo, slug, chain: 'fake-claude', pipeline: build({ adapter: 'fake-claude', fakeMode: 'sleep' }, { adapter: 'fake-codex' }), leases: [`docs/${slug}.md`], queue: true })
+  const going = runCard(id)
+  while (!readRuns(id)[0]?.agent_pid) await new Promise((r) => setTimeout(r, 50))
+  const { agent_pid: agent, supervisor_pid: supervisor } = readRuns(id)[0]
+  // Windows ends an agent with its supervisor and the others do not, so the one that lives on is a stand-in
+  const alive = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
+  updateRun(id, 1, (r) => ({ ...r, agent_pid: alive.pid }))
+  try {
+    process.kill(supervisor, 'SIGKILL')
+    assert.equal((await going).status, 'paused')
+    assert.equal(readRuns(id).length, 1, 'no second agent beside the first')
+    assert.equal(readRuns(id)[0].outside, undefined, 'what it did is not settled while it can still change')
+  } finally {
+    const gone = new Promise((r) => alive.once('exit', r))
+    alive.kill()
+    await gone
+    try { process.kill(agent, 'SIGKILL') } catch { /* it ended with its supervisor */ }
+  }
+  assert.deepEqual(lookFirst(readCard(id)), [])
+})
+
+test('agy: a helper of its own and a torn record are still read the strict way', async () => {
+  const user = mkdtempSync(join(tmpdir(), 'agy-review-'))
+  const dir = join(user, '.gemini', 'antigravity-cli')
+  mkdirSync(join(dir, 'brain', 'a1', '.system_generated', 'logs'), { recursive: true })
+  appendFileSync(join(dir, 'history.jsonl'), `${JSON.stringify({ timestamp: Date.now(), workspace: repo, conversationId: 'a1' })}\n`)
+  writeFileSync(join(dir, 'brain', 'a1', '.system_generated', 'logs', 'transcript_full.jsonl'), '{"step_index":0,"type":"USER_INPUT"}\n{"step_ind')
+  await asUser(user, () => assert.equal(terminalOutside(term({ agent: 'agy' })).looked, null))
+  assert.equal(judgeTool('invoke_subagent', {}).kind, 'write')
+})

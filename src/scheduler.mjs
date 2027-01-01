@@ -50,14 +50,10 @@ export function pickRunnable(cards, { max = MAX_CONCURRENT, landing = new Set() 
 // card, but a card queued by hand (Run), by a rerun, or by an older board must
 // not start a headless agent in a working tree an interactive one is still
 // writing to. The record is the same one the board reads to know a terminal
-// ended.
+// ended. The same goes for a terminal a person took the card over with.
 export function heldByLiveTerminal(card) {
-  const from = card?.lineage?.from
-  if (!from || !card.worktree_adopted) return null
-  try {
-    const s = readSession(from)
-    return s && isActive(s) ? from : null
-  } catch { return null }
+  const at = [...(card?.worktree_adopted && card.lineage?.from ? [card.lineage.from] : []), ...Object.keys(card?.terminals ?? {})]
+  return at.find((id) => { try { return isActive(readSession(id)) } catch { return false } }) ?? null
 }
 
 // `only` narrows which cards this scheduler may drive (`leg project resume`);

@@ -29,9 +29,12 @@ function sameDir(a, b) {
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 // Newest rollout created at or after `sinceMs` whose session_meta cwd is `cwd`.
-export function findRollout({ codexHome, cwd, sinceMs, allowOlderMs = 5000 }) {
+export function findRollout(opts) { return rollouts(opts).next().value ?? null }
+
+// Every one of them, newest first.
+export function* rollouts({ codexHome, cwd, sinceMs, allowOlderMs = 5000 }) {
   const root = sessionsRootFor(codexHome)
-  if (!existsSync(root)) return null
+  if (!existsSync(root)) return
   // codex names the day directory from LOCAL time while the rollout's own
   // session_meta timestamp is UTC (observed live: a 20:33 EDT rollout under
   // sessions/2026/09/10 stamped 2026-09-11T00:33:44Z). Compare local days, and
@@ -53,9 +56,8 @@ export function findRollout({ codexHome, cwd, sinceMs, allowOlderMs = 5000 }) {
   cands.sort((a, b) => b.mtime - a.mtime)
   for (const c of cands) {
     const meta = readMeta(c.p)
-    if (meta && sameDir(meta.cwd, cwd) && Date.parse(meta.timestamp ?? 0) >= sinceMs - allowOlderMs) return { path: c.p, meta }
+    if (meta && sameDir(meta.cwd, cwd) && Date.parse(meta.timestamp ?? 0) >= sinceMs - allowOlderMs) yield { path: c.p, meta }
   }
-  return null
 }
 
 function safeList(dir) { try { return readdirSync(dir) } catch { return [] } }

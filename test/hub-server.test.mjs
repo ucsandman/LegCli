@@ -45,7 +45,7 @@ function request(base, path, { method = 'GET', token = null, body = null, header
   })
 }
 
-const ROUTES = [['GET', '/api/inbox'], ['POST', '/api/inbox/approve'], ['GET', '/api/projects'], ['GET', '/api/hub'], ['POST', '/api/hub/sources'], ['DELETE', '/api/hub/sources']]
+const ROUTES = [['GET', '/api/inbox'], ['POST', '/api/inbox/approve'], ['POST', '/api/inbox/found'], ['GET', '/api/projects'], ['GET', '/api/hub'], ['POST', '/api/hub/sources'], ['DELETE', '/api/hub/sources']]
 
 test('a guest, an operator and a stranger are refused every hub route; the owner is not', async () => {
   for (const [method, path] of ROUTES) {
@@ -76,7 +76,7 @@ test('the page approves what it showed once; an older view of the card is refuse
 })
 
 test('another site in your browser can not press Approve or connect a folder', async () => {
-  for (const path of ['/api/inbox/approve', '/api/hub/sources']) {
+  for (const path of ['/api/inbox/approve', '/api/inbox/found', '/api/hub/sources']) {
     const r = await request(ownBase, path, { method: 'POST', body: { id: 'x' }, headers: { origin: 'https://evil.test' } })
     assert.equal(r.status, 403, path)
   }

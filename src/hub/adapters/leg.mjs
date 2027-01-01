@@ -7,7 +7,7 @@ import { eachLimited, projectId, standing } from '../../project.mjs'
 import { listCards } from '../../store.mjs'
 import { isActive, listSessions, readLandings, readRequests, workRoot } from '../../sessions.mjs'
 import { canonPath } from '../../fsx.mjs'
-import { askWhy, terminalAsks } from '../../outside.mjs'
+import { askWhy, carriesOn, terminalAsks } from '../../outside.mjs'
 
 const DAY = 86400000
 const WINDOW_MS = 7 * DAY
@@ -105,7 +105,7 @@ function approveAction(card, tree) {
 // The question a person answers by looking somewhere Leg cannot: did it happen?
 export const foundRevision = (card, look) => revisionOf(cardRevision(card), look.map((r) => r.run))
 const foundAction = (card, look) => ({
-  type: 'found', label: 'Save', revision: foundRevision(card, look), carries_on: card.status === 'paused',
+  type: 'found', label: 'Save', revision: foundRevision(card, look), carries_on: carriesOn(card),
   what: lookAt(look[0].calls),
 })
 

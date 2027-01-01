@@ -141,7 +141,7 @@ export function transition(card, action, payload = {}) {
     case 'look_first': {
       assertStatus(card, action, ['running'])
       events.push(ev('paused', `before repeating ${card.station}: ${payload.why}`, payload.how))
-      return { card: { ...card, status: 'paused' }, events }
+      return { card: { ...card, status: 'paused', paused_for: 'outside' }, events }
     }
     case 'bundle_written': {
       assertStatus(card, action, ['handing_off'])
@@ -202,7 +202,7 @@ export function transition(card, action, payload = {}) {
     case 'pause': {
       assertStatus(card, action, ['running'])
       events.push(ev('paused', 'paused by human'))
-      return { card: { ...card, status: 'paused' }, events }
+      return { card: { ...card, status: 'paused', paused_for: null }, events }
     }
     // Take over: a human opens an interactive terminal in this card's worktree.
     // `pause` is legal from `running` alone, so a queued or handing_off card
@@ -214,7 +214,7 @@ export function transition(card, action, payload = {}) {
     case 'take_over': {
       assertStatus(card, action, NON_TERMINAL)
       events.push(ev('taken_over', `taken over by a human at ${card.station} leg ${card.leg} (was ${card.status})`))
-      return { card: { ...card, status: 'paused' }, events }
+      return { card: { ...card, status: 'paused', paused_for: null }, events }
     }
     case 'resume': {
       assertStatus(card, action, ['paused'])

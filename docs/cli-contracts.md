@@ -213,6 +213,11 @@ At most one tiny prompt per CLI, each on its cheapest model, with a scratch
 
 ## grok
 
+- Record of calls: `~/.grok/sessions/<folder>/<id>/chat_history.jsonl`. The
+  result of `run_terminal_command` starts with `exit: N`. One that moved to the
+  background has no such line. Read on 2026-12-31 over the 25 records on one
+  machine: 55 of 60 results had the line, and the other 5 named the background.
+  So Leg counts a command as finished only on `exit: 0`.
 - Version grok 1.0.34 (3736acbc8658) [stable] (source: `grok --version`,
   2026-09-17, and the same answer on 2026-11-25). The 2026-09-11 sweep saw 0.2.51 on a machine with no login; every
   line below was re-read on 1.0.34, and fixtures/help/grok.txt and

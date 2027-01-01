@@ -366,6 +366,12 @@ and treats any other as one it cannot read.</p>
 </ul>
 <h2 id="grok"><a class="anchor" href="#grok">grok</a></h2>
 <ul>
+<li><p>Record of calls: <code>~/.grok/sessions/&lt;folder&gt;/&lt;id&gt;/chat_history.jsonl</code>. The
+result of <code>run_terminal_command</code> starts with <code>exit: N</code>. One that moved to the
+background has no such line. Read on 2026-12-31 over the 25 records on one
+machine: 55 of 60 results had the line, and the other 5 named the background.
+So Leg counts a command as finished only on <code>exit: 0</code>.</p>
+</li>
 <li><p>Version grok 1.0.34 (3736acbc8658) [stable] (source: <code>grok --version</code>,
 2026-09-17, and the same answer on 2026-11-25). The 2026-09-11 sweep saw 0.2.51 on a machine with no login; every
 line below was re-read on 1.0.34, and fixtures/help/grok.txt and

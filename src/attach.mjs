@@ -1188,7 +1188,7 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
     // even when chb is missing and the save throws, the context is on disk
     const notesFile = join(workRoot(cur) ?? cur.cwd, '.leg', `session-${sid}.md`)
     const out = terminalOutside(cur)
-    if (out.ask.length || (out.looked === null && autoApprove)) {
+    if (out.ask.length || ((out.looked === null || out.unread.length) && autoApprove)) {
       if (!await askOutside({ sid, out })) {
         appendEvent(sid, { type: 'status', summary: 'ended before anyone said what happened outside; the next agent was not started' })
         exit = 3

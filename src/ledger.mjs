@@ -33,7 +33,7 @@ export const PATCHABLE = ['pipeline', 'leases', 'land_attempts', 'land_mode', 't
   // board can derive from the card id (redesign C.3's register)
   // the run whose verdict last moved this card (src/orchestrator.mjs unappliedRun)
   // the terminals that worked on this card, and what they did outside (src/outside.mjs)
-  'lineage', 'worktree_adopted', 'worktree_branch', 'applied_run', 'terminals']
+  'lineage', 'worktree_adopted', 'worktree_branch', 'applied_run', 'terminals', 'paused_for']
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i
 
 // `update --expect <contentHash>` found another card than the caller read

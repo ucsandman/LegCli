@@ -722,18 +722,24 @@ reads the record the earlier agent&#39;s own client kept of its calls
 </tbody></table>
 <p>This holds however the work came back: a usage limit, an early stop, a crash, a
 failed test that sends a card back, and every button.</p>
+<p>Leg reads into pipes, blocks, wrappers and the commands git is asked to run. What
+it shows of a command leaves out its data: an address is shown by its host
+alone, because the rest of it can be a key.</p>
 <p><strong>A card</strong> waits as paused when any earlier agent on the step changed something
-outside, finished or not. If the record cannot be read, a step with
-<code>network: true</code> and a step that stopped early both wait.</p>
+outside, finished or not. If the record cannot be read, or a line of it was cut
+off, a step with <code>network: true</code> and a step that stopped early both wait. A card
+also waits while an earlier agent is still alive, so two never work on one step.</p>
 <p><strong>A terminal</strong> waits when a change has no recorded result, came back with an
 error, or was left running in the background. A change that did finish is listed
 for the next agent as done. If the record cannot be read, the next agent is told
 so and told to ask you, and with auto-approve on, where it would not ask, the
-terminal waits.</p>
+terminal waits. That stays true at every later hand-off until you have answered.
+A conversation you left with <code>/clear</code> or <code>/new</code> is read as well.</p>
 <p>Waiting means one question in the inbox: look where it would show, write what
 you saw, and press <strong>It happened</strong> or <strong>It did not happen</strong>. Your answer goes to
-the next agent word for word, and the same question is never asked twice. In a
-terminal it is <code>leg card found &lt;id&gt; --happened yes|no --evidence &quot;…&quot;</code> or
+the next agent word for word, and the same question is never asked twice. The
+card then carries on by itself, unless you had paused it or a terminal of yours
+is working on it. In a terminal it is <code>leg card found &lt;id&gt; --happened yes|no --evidence &quot;…&quot;</code> or
 <code>leg sessions found &lt;id&gt; …</code>.</p>
 <p>Two things Leg settles itself, by asking the other side first:</p>
 <ul>

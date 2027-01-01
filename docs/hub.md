@@ -173,8 +173,8 @@ event shape and the status words.
   agents. What a real model does with the same record has not been measured;
   see [arena-plan.md](arena-plan.md).
 - Leg knows a command that changes something outside by its name and flags. A
-  script of your own that posts somewhere, on a step without `network: true`, is
-  not recognised. Neither is a step like that which finished and whose record
+  script of your own that posts somewhere, or a command put together while it
+  runs, is not recognised on a step without `network: true`. Neither is a step like that which finished and whose record
   cannot be read.
 - Claude Code, Codex, Grok and agy leave a record Leg can read. An agent of your
   own does not: its card always waits for you when it stops early, and its

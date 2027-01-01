@@ -21,7 +21,7 @@ import {
   RUNNER, BATON_ACTOR, readCard, ledgerAppend, ledgerUpdate, cardDir, sleep,
 } from './store.mjs'
 import { scrub, updateRun } from './runner.mjs'
-import { foundLines, lookFirst, lookHow, lookWhy, outsideOf } from './outside.mjs'
+import { agentAlive, foundLines, lookFirst, lookHow, lookWhy, outsideOf } from './outside.mjs'
 import { prepareHarnessForHandoff, harnessLine } from './harness/index.mjs'
 import * as agentStation from './stations/agent.mjs'
 import * as testStation from './stations/test.mjs'
@@ -35,7 +35,7 @@ const POLL_MS = Number(process.env.LEG_POLL_MS || process.env.BATON_POLL_MS || 2
 const WAITING = ['done', 'failed', 'killed', 'paused', 'waiting_human', 'needs_approval']
 // Patchable card keys the chain machine may change; everything else is a
 // named ledger flag.
-const PATCH_KEYS = ['pipeline', 'leases', 'land_attempts', 'bounce_reason', 'kill_requested', 'next_leg', 'handoff_outcome', 'resume_from_bundle', 'failure', 'pr_url', 'applied_run']
+const PATCH_KEYS = ['pipeline', 'leases', 'land_attempts', 'bounce_reason', 'kill_requested', 'next_leg', 'handoff_outcome', 'resume_from_bundle', 'failure', 'pr_url', 'applied_run', 'paused_for']
 
 const log = (msg) => {
   const quiet = (process.env.LEG_QUIET === '0' || process.env.BATON_QUIET === '0') ? false : (process.env.LEG_QUIET === '1' || process.env.BATON_QUIET === '1')
@@ -162,8 +162,9 @@ function patchRun(id, n, fields) {
 function settleRun(id, run, card) {
   const { outcome, handoff, signal, reason } = run
   if (!run.run) return
-  // read now, while the agent's own record of its calls is certain to be there
-  patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: outsideOf(card, run), verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
+  // read now, while the agent's own record of its calls is certain to be there,
+  // unless the agent outlived its supervisor and may still add to it
+  patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: agentAlive(run) ? undefined : outsideOf(card, run), verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
 }
 
 function pidAlive(pid) {
