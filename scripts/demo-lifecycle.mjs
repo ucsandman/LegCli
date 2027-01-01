@@ -160,12 +160,15 @@ export async function runLifecycle({ home = realpathSync(mkdtempSync(join(tmpdir
     const add = async (o) => { const r = await api('/api/cards', { repo: shop, chain: 'fake-claude,fake-codex', queue: true, ...o }); if (r.status !== 201) throw new Error(JSON.stringify(r.body)); return r.body.card.card_id }
     const pipeline = [{ name: 'build', kind: 'agent' }, { name: 'test', kind: 'test' }]
     const limited = (file, title, slug) => ({ title, task: title, slug, pipeline, leases: file, testCommand: `node check.mjs ${file}`, fakeMode: { 'fake-claude': 'limit' }, fakeTarget: { 'fake-codex': file }, approve: 'fake-codex' })
-    log('Four cards start. Two of their agents will hit a usage limit.')
+    log('Five cards start. Three of their agents will hit a usage limit.')
     const ids = {
       verified: await add(limited('src/search.txt', 'Add search to the storefront', 'search')),
       failed: await add({ title: 'Speed up the product list', task: 'Speed up the product list', slug: 'speed', pipeline, chain: 'fake-codex', leases: 'src/list.txt,test/**', testCommand: 'node check.mjs src/list.txt', fakeMode: { 'fake-codex': 'break-test' }, fakeTarget: { 'fake-codex': 'src/list.txt' } }),
       unchecked: await add({ title: 'Rewrite the returns page', task: 'Rewrite the returns page', slug: 'returns', chain: 'fake-codex', leases: 'docs/returns.txt', fakeTarget: { 'fake-codex': 'docs/returns.txt' } }),
       waiting: await add(limited('src/wishlist.txt', 'Add a wishlist', 'wishlist')),
+      // the limit comes while its release command is still out
+      outside: await add({ title: 'Publish the 1.4 release', task: 'Publish the 1.4 release', slug: 'release', chain: 'fake-codex,fake-claude', leases: 'docs/release.txt', fakeMode: { 'fake-codex': 'calls' },
+        fakeContent: { 'fake-codex': JSON.stringify({ items: [{ type: 'command_execution', command: 'node check.mjs docs/release.txt' }, { type: 'command_execution', command: 'gh release create v1.4.0', status: 'in_progress' }], then: 'limit' }) } }),
     }
     const asked = await until('the approval', async () => { const r = await rowOf(ids.verified); return r?.action ? r : null })
     log(`Claude hit its limit. Its work is bundled, and Codex waits for an approval: ${asked.action.what}`)
@@ -183,8 +186,10 @@ export async function runLifecycle({ home = realpathSync(mkdtempSync(join(tmpdir
     const unchecked = await until('the unchecked card', async () => { const r = await rowOf(ids.unchecked); return r?.status === 'completed' ? r : null })
     log(`A card with no test stays "completed, not checked": ${unchecked.detail}`)
     await until('the second approval', async () => { const r = await rowOf(ids.waiting); return r?.action ? r : null })
-    log('One approval is left for you.')
-    return { home, url, ids, terminals, asked, refused, rows: { verified, failed, unchecked }, inbox, api, stop }
+    const outside = await until('the question', async () => { const r = await rowOf(ids.outside); return r?.action?.type === 'found' ? r : null })
+    log(`Codex hit its limit in the middle of a release, so nobody takes over until you say what is there: ${outside.detail}`)
+    log('One approval and one question are left for you.')
+    return { home, url, ids, terminals, asked, refused, rows: { verified, failed, unchecked, outside }, inbox, api, stop }
   } catch (err) { await stop(); throw err }
 }
 
@@ -193,14 +198,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const say = (s) => process.stdout.write(`${s}\n`)
   let n = 0
   const r = await runLifecycle({ port: Number(arg('port')) || 4863, log: (s) => say(`${++n}. ${s}`) })
-  const end = async () => { await r.stop(); rmSync(r.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); process.exit(0) }
+  let w = null
+  const end = async () => {
+    // its own window has the folder open, and nothing in it is worth keeping
+    if (w?.pid) { try { process.kill(w.pid) } catch { /* closed already */ } }
+    await r.stop()
+    try { rmSync(r.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch { say(`Something still has the demo's folder open. Delete it yourself later: ${r.home}`) }
+    process.exit(0)
+  }
   if (process.argv.includes('--once')) await end()
   say(`\nDemo board: ${r.url}/inbox   (also /projects and /health). Ctrl-C stops it and deletes its folder.`)
   process.on('SIGINT', end)
   process.on('SIGTERM', end)
   if (process.argv.includes('--window')) {
     const { desktop } = await import('../src/desktop.mjs')
-    const w = await desktop({ page: 'inbox', out: say, board: async () => ({ url: r.url }) })
+    w = await desktop({ page: 'inbox', out: say, board: async () => ({ url: r.url }) })
     if (!w.ok) say(w.error)
   }
 }

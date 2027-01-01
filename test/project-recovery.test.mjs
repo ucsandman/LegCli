@@ -25,8 +25,9 @@ const project = projectId(repo)
 const elsewhere = mkdtempSync(join(tmpdir(), 'fresh-'))
 const ghLog = join(elsewhere, 'gh-calls.log')
 const ghStub = join(elsewhere, 'gh-stub.mjs')
-// the pull request "opens" (one line in the log) and gh never gets to say so
-writeFileSync(ghStub, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(ghLog)}, 'pr create\\n')\nsetTimeout(() => {}, 600000)\n`)
+// the pull request "opens" (one line in the log) and gh never gets to say so;
+// asked afterwards whether it is there, the destination cannot be reached
+writeFileSync(ghStub, `import { appendFileSync } from 'node:fs'\nconst what = process.argv.slice(2, 4).join(' ')\nappendFileSync(${JSON.stringify(ghLog)}, what + '\\n')\nif (what === 'pr list') process.exit(1)\nsetTimeout(() => {}, 600000)\n`)
 const env2 = { ...env, LEG_GH_BIN: ghStub, BATON_GH_BIN: ghStub }
 
 // → { code, out, err }. A fresh process, started away from the repo.
@@ -182,7 +183,7 @@ test('a withheld approval, a failed check and both uncertain effects are left wh
   assert.equal(runsOf(net).length, 1, 'no second agent was given network access')
   assert.equal(readCard(home, pr).status, 'waiting_human')
   assert.ok(events(home, pr).some((e) => e.type === 'approval_needed' && /may already be open/.test(e.summary)))
-  assert.equal(readFileSync(ghLog, 'utf8'), 'pr create\n', 'gh was called once, ever')
+  assert.equal(readFileSync(ghLog, 'utf8'), 'pr create\npr list\n', 'one was opened, ever; the rest was a look that got no answer')
   const t = byId(await show())
   assert.equal(t[net].state, 'uncertain')
   assert.equal(t[pr].state, 'uncertain')

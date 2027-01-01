@@ -41,6 +41,15 @@ test('red tests are a failure and a card nobody checked is not a checked one, wh
   assert.match(demo.rows.unchecked.detail, /ran no check/)
 })
 
+test('a release cut off by the limit is not handed on; the inbox asks what is there', () => {
+  const c = card(demo.ids.outside)
+  assert.equal(c.status, 'paused')
+  assert.equal(existsSync(join(demo.home, 'cards', c.card_id, 'runs', '2')), false, 'no second agent was started')
+  assert.equal(demo.rows.outside.needs_you, true)
+  assert.match(demo.rows.outside.detail, /gh release create v1\.4\.0.*no recorded result/)
+  assert.match(demo.rows.outside.action.what, /say what is there/)
+})
+
 test('the inbox holds each thing once, across Leg, DashClaw and the handoffs', async () => {
   const d = await demo.inbox()
   const rows = [...d.needs, ...d.active, ...d.recent]
@@ -59,7 +68,7 @@ test('the projects view shows both repositories and the file two terminals both 
   assert.deepEqual(d.projects.map((p) => p.name).sort(), ['billing-api', 'storefront'])
   const billing = d.projects.find((p) => p.name === 'billing-api')
   assert.deepEqual(billing.conflicts.map((c) => [c.kind, c.files]), [['files', ['src/invoice.js']]])
-  assert.deepEqual(d.projects.find((p) => p.name === 'storefront').cards, { verified: 1, unverified: 1, running: 0, claimable: 0, approval: 1, paused: 0, failed: 1, uncertain: 0, cancelled: 0 })
+  assert.deepEqual(d.projects.find((p) => p.name === 'storefront').cards, { verified: 1, unverified: 1, running: 0, claimable: 0, approval: 1, paused: 0, failed: 1, uncertain: 1, cancelled: 0 })
 })
 
 test('a demo board says it is one, and shows none of this machine\'s own conversations', async () => {
@@ -73,4 +82,4 @@ test('a demo board says it is one, and shows none of this machine\'s own convers
   assert.equal(h.total, demo.terminals.length)
 })
 
-test('the story it tells has all eight steps', () => assert.equal(lines.length, 8))
+test('the story it tells has all nine steps', () => assert.equal(lines.length, 9))

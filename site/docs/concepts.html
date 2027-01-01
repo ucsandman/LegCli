@@ -681,17 +681,70 @@ its <code>test</code> or <code>land</code> station ran the repository&#39;s test
 stopped, it passed, and the files are still the ones it ran on. The station
 records the git tree it tested; one changed byte makes a different tree and
 takes the card out of checked, while committing the same content does not.</p>
-<p>Two things are never repeated on their own, because nobody knows whether they
-already happened:</p>
+<h3 id="nothing-outside-is-done-twice"><a class="anchor" href="#nothing-outside-is-done-twice">Nothing outside is done twice</a></h3>
+<p>Work in the checkout can be redone for free. A release, a comment, a payment or
+a message cannot. So before Leg starts an agent on work another one left, it
+reads the record the earlier agent&#39;s own client kept of its calls
+(<code>src/outside.mjs</code>), and sorts each one:</p>
+<table>
+<thead>
+<tr>
+<th>call</th>
+<th>example</th>
+<th>then</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>stays here</td>
+<td>tests, edits, a request to <code>localhost</code></td>
+<td>the next agent starts by itself</td>
+</tr>
+<tr>
+<td>only reads</td>
+<td><code>gh pr view</code>, <code>curl</code> without a body, a web search</td>
+<td>the same</td>
+</tr>
+<tr>
+<td>safe to repeat</td>
+<td>a plain <code>git push</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<td>changes something outside</td>
+<td><code>gh pr create</code>, <code>npm publish</code>, a <code>POST</code>, a message sent</td>
+<td>Leg waits for you</td>
+</tr>
+<tr>
+<td>cannot be judged</td>
+<td>a script of your own</td>
+<td>Leg waits if the step has <code>network: true</code></td>
+</tr>
+</tbody></table>
+<p>This holds however the work came back: a usage limit, an early stop, a crash, a
+failed test that sends a card back, and every button.</p>
+<p><strong>A card</strong> waits as paused when any earlier agent on the step changed something
+outside, finished or not. If the record cannot be read, a step with
+<code>network: true</code> and a step that stopped early both wait.</p>
+<p><strong>A terminal</strong> waits when a change has no recorded result, came back with an
+error, or was left running in the background. A change that did finish is listed
+for the next agent as done. If the record cannot be read, the next agent is told
+so and told to ask you, and with auto-approve on, where it would not ask, the
+terminal waits.</p>
+<p>Waiting means one question in the inbox: look where it would show, write what
+you saw, and press <strong>It happened</strong> or <strong>It did not happen</strong>. Your answer goes to
+the next agent word for word, and the same question is never asked twice. In a
+terminal it is <code>leg card found &lt;id&gt; --happened yes|no --evidence &quot;…&quot;</code> or
+<code>leg sessions found &lt;id&gt; …</code>.</p>
+<p>Two things Leg settles itself, by asking the other side first:</p>
 <ul>
-<li><strong>A pull request.</strong> The attempt is written down before <code>gh</code> runs. If Leg dies
-before the answer is recorded, the card waits for you instead of opening a
-second one.</li>
-<li><strong>A network step.</strong> A leg with <code>network: true</code> that failed or stalled pauses
-the card instead of handing it to the next agent. Look at what it did
-outside, then Resume or Kill. If the leg had finished and Leg died before
-moving the card, its recorded verdict is applied and no agent is started.</li>
+<li><strong>A pull request.</strong> After an attempt with no recorded end, Leg asks GitHub for
+a pull request from that branch. Found: it is used. None: it is opened. No
+answer: the card waits.</li>
+<li><strong>A record sent to DashClaw.</strong> Each carries its own key, so a second delivery
+returns the first one&#39;s row.</li>
 </ul>
+<p>If a leg had finished and Leg died before moving the card, its recorded verdict
+is applied and no agent is started.</p>
 <p><code>leg project show &lt;id&gt;</code> sorts a project&#39;s cards this way from the id alone, and
 <code>leg project resume &lt;id&gt;</code> starts only what is safe to start. See
 <a href="/docs/hub#projects">hub.md</a>.</p>
@@ -721,7 +774,7 @@ scheduler must not start a leg in it).</p>
     running --&gt; waiting_human: leg:completed (next is human)
     running --&gt; handing_off: leg:handoff (chain has a next leg)
     running --&gt; failed: leg:handoff (chain exhausted)
-    running --&gt; paused: leg:uncertain (network access, outcome unknown)
+    running --&gt; paused: look_first (an earlier agent may have changed something outside)
     running --&gt; failed: leg:auth_failed
     running --&gt; failed: leg:launch_failed
     running --&gt; killed: leg:killed

@@ -16,7 +16,7 @@ export async function stationTemplate(name = 'build') {
   return (await load()).default
 }
 
-export async function renderContract({ card, station, leg, entry, worktree, resumed = false, bounceReason = null }) {
+export async function renderContract({ card, station, leg, entry, worktree, resumed = false, bounceReason = null, outside = [] }) {
   const t = await stationTemplate(station.prompt ?? station.name)
   const lines = [
     `# Leg contract, card ${card.card_id}, station ${station.name}, leg ${leg} (${entry?.adapter ?? 'agent'})`,
@@ -38,6 +38,10 @@ export async function renderContract({ card, station, leg, entry, worktree, resu
   if (resumed) {
     lines.push('## Continuation', '',
       'A previous agent already worked on this card in this same directory. Its handoff resume is above this contract; .leg/PROGRESS.md holds its notes. Continue from there; do not start over.', '')
+  }
+  if (outside.length) {
+    lines.push('## Outside this machine', '',
+      'An earlier agent on this work may have changed something outside this machine. This is what is known about it. Do not repeat what already happened.', '', ...outside, '')
   }
   lines.push(
     '## Rules',

@@ -14,6 +14,7 @@ import { canonPath, realPath } from './fsx.mjs'
 import { treeIn, treeOf } from './artifact.mjs'
 import { cardDir, listCards, readCard, readEvents, readRuns } from './store.mjs'
 import { driverAlive, humanAction } from './orchestrator.mjs'
+import { lookFirst, lookWhy } from './outside.mjs'
 import { readPrAttempt } from './stations/pr.mjs'
 import { createScheduler, heldByLiveTerminal, schedulerStatus } from './scheduler.mjs'
 
@@ -76,18 +77,14 @@ export async function verification(card, { events = readEvents(card.card_id), tr
 }
 
 const stationOf = (card) => (card.pipeline ?? []).find((s) => s.name === card.station)
-const UNFINISHED = ['failed', 'stalled']
 
-// Could this card already have done something outside this machine that nobody
-// saw the end of? Then starting it again could do it twice.
+// Could this card already have done something outside this machine, so that
+// starting it again could do it twice? `look` names the runs a person can
+// answer for; a pull request has none, because Leg looks that one up itself.
 export function uncertainEffect(card, { runs = readRuns(card.card_id), attempt = readPrAttempt(join(cardDir(card.card_id), 'land')) } = {}) {
-  if (attempt?.state === 'started') return 'Opening its pull request was cut off, so one may already exist.'
-  const last = runs[runs.length - 1]
-  // the run says whether IT had network access; the card may be a leg further on
-  if (!last || !(last.network ?? stationOf(card)?.chain?.[card.leg]?.network)) return null
-  // Leg pauses such a card itself, so one that moved on since was looked at
-  if (['queued', 'needs_approval'].includes(card.status) && last.settled_at) return null
-  return !last.outcome || UNFINISHED.includes(last.outcome) ? 'Its agent had network access and did not finish, so what it did outside is unknown.' : null
+  if (attempt?.state === 'started' && !attempt.asked_again) return { why: 'Opening its pull request was cut off, so one may already exist.' }
+  const first = lookFirst(card, { runs })
+  return first.length ? { why: lookWhy(first), look: first } : null
 }
 
 // One card → where it stands. `state` is one word and never rounds up:
@@ -106,7 +103,7 @@ export async function standing(card, opts = {}) {
   const driver = driverAlive(card.card_id)
   if (driver) return { ...base, state: 'running', why: `Process ${driver} has it.` }
   const uncertain = uncertainEffect(card, opts)
-  if (uncertain) return { ...base, state: 'uncertain', why: `${uncertain} Look before running it again.` }
+  if (uncertain) return { ...base, ...uncertain, state: 'uncertain', why: `${uncertain.why} Look before running it again.` }
   if (card.status === 'needs_approval') return { ...base, state: 'approval', why: `The next agent, ${stationOf(card)?.chain?.[card.leg]?.adapter ?? 'unknown'}, needs your approval.` }
   if (card.status === 'waiting_human') return { ...base, state: 'approval', why: `It waits for you at ${card.station}.` }
   if (card.status === 'paused') return { ...base, state: 'paused', why: 'It is paused. Only a person resumes it.' }

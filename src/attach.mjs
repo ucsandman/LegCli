@@ -15,8 +15,9 @@ import { join, dirname, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { sanitizeEnv } from './env.mjs'
 import { git, status as gitStatus } from './git.mjs'
-import { home, readCard, listCards } from './store.mjs'
+import { home, ledgerUpdate, readCard, listCards } from './store.mjs'
 import { loadResume } from './handoff.mjs'
+import { askWhy, foundLines, lookFirst, lookHow, lookWhy, terminalNotes, terminalOutside } from './outside.mjs'
 import { worktreePath } from './worktree.mjs'
 import { get as getAdapter } from './adapters/index.mjs'
 import { onPath } from './adapters/common.mjs'
@@ -569,7 +570,7 @@ export function checkpointGate() {
 // destination a human picked on the board ("Hand off now to codex"), carried
 // out to the loop below, which is what chooses the next leg.
 
-async function runLeg({ agent, account, args, session, prompt, boardUrl, autoApprove = resolveAutoApprove(), model = null, resume = null }) {
+async function runLeg({ agent, account, args, session, prompt, boardUrl, autoApprove = resolveAutoApprove(), model = null, resume = null, before = null }) {
   const sid = session.session_id
   refreshAccount(agent, account)
   // Trust prompts remain the client's by default. LEG_TRUST=auto separately
@@ -605,7 +606,7 @@ async function runLeg({ agent, account, args, session, prompt, boardUrl, autoApp
   // percentages, its warning and its usage source with it
   // the model goes with it: the next leg's argv is the only thing Leg knows
   // about the model until that agent's own transcript says otherwise
-  updateSession(sid, { pid: child.pid, agent, account, model: modelFromArgs(agent, args) ?? model ?? null, status: agent === 'claude' ? 'starting' : 'running', limit: null, warning: null, limits: null, usage_source: null, usage_error: null }, { onIllegal: 'drop_status' })
+  updateSession(sid, { leg_started_at: new Date(startedMs).toISOString(), leg_before: before, leg_turns: turnsAtLegStart, pid: child.pid, agent, account, model: modelFromArgs(agent, args) ?? model ?? null, status: agent === 'claude' ? 'starting' : 'running', limit: null, warning: null, limits: null, usage_source: null, usage_error: null }, { onIllegal: 'drop_status' })
 
   // taps
   let rollout = null; let tail = null
@@ -879,6 +880,36 @@ async function waitInTerminal({ sid, label, resetsAt }) {
   return r
 }
 
+// A terminal with no agent in it, until a reset or a person moves it on.
+const standBy = (sid, patch, event) => updateSession(sid, { status: 'waiting', ...patch }, { event, onIllegal: 'skip' })
+
+// Something outside may or may not have happened, and the next agent would do it
+// again. Only a person can look, so the terminal stops here until one has said
+// what is there, in the inbox or with the command it prints. → false on End.
+async function askOutside({ sid, out }) {
+  const why = askWhy(out)
+  const message = `${why}. Look there, then say in the inbox whether it happened.`
+  standBy(sid, { outside: out, waiting: { type: 'outside', message, since: new Date().toISOString() } }, { type: 'status', summary: `hand-off held: ${why}` })
+  process.stderr.write('\x07')
+  say(`${why}. The next agent is not started until you say what is there, so nothing is done twice.`)
+  say(`look there, then answer in the board's inbox, or in another terminal: leg sessions found ${sid} --happened yes|no --evidence "what you saw"`)
+  say('Ctrl-C to quit')
+  let quit = false
+  const onSigint = () => { quit = true }
+  process.on('SIGINT', onSigint)
+  try {
+    for (;;) {
+      const c = takeControl(sid)
+      if (quit || c?.end) return false
+      if (c?.handoff) { say('a hand-off was asked for again; it still needs to know what happened outside'); appendEvent(sid, { type: 'status', by: c.by ?? null, summary: 'hand-off asked for again; it still waits for what happened outside' }) }
+      const s = readSession(sid)
+      if (!s) return false
+      if (s.outside?.found) return true
+      await new Promise((r) => setTimeout(r, Number(process.env.LEG_WAIT_TICK_MS || process.env.BATON_WAIT_TICK_MS || 1000)))
+    }
+  } finally { process.removeListener('SIGINT', onSigint) }
+}
+
 function messagesFor(agent, s) {
   if (agent === 'claude') return claudeTail(s.transcript_path)
   if (agent === 'codex') return codexTail(s.transcript_path)
@@ -1036,6 +1067,9 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
     }
     card = readCard(hit.id)
     if (!cardWorkRoot(card)) { say(`card ${hit.id} has no checkout on this machine yet; run it once, or open ${card.repo} yourself`); return 3 }
+    // the same rule a card's own agents are under: nothing outside is repeated
+    const first = lookFirst(card)
+    if (first.length) { say(`Look first. ${lookWhy(first)} ${lookHow(hit.id)}`); return 3 }
   }
   // --no-worktree is Leg's flag, not the agent's: it never passes through.
   // A card take-over shares the card's checkout for the same reason: cutting a
@@ -1121,7 +1155,11 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
     // where this terminal came from, so the board can draw the line back
     updateSession(sid, { lineage: { from: card.card_id, to: null }, task: card.task ?? null },
       { event: { type: 'continued', summary: `taking over card ${card.card_id} (${card.status} at ${card.station}) in ${cwd}` } })
+    // what this terminal does outside is then part of the card's own history
+    ledgerUpdate(card.card_id, { patch: { terminals: { ...readCard(card.card_id).terminals, [sid]: {} } } })
     prompt = takeOverPrompt(card, cwd)
+    const known = foundLines(card.card_id)
+    if (known.length) prompt += `\n\n## Outside this machine\n\n${known.join('\n')}`
     say(`taking over card ${card.card_id} in ${cwd}${card.last_bundle ? ` from bundle ${card.last_bundle}` : ''}`)
   }
   let legArgs = args
@@ -1138,10 +1176,10 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
     // by the next leg's first tick (which would kill the agent it just started)
     if (leg > 0 && legBoundary(sid).end) { exit = 0; break }
     const s = readSession(sid)
-    const r = await runLeg({ agent, account, args: legArgs, session: s, prompt, boardUrl: board.url, autoApprove, model: legModel, resume: legResume })
+    const r = await runLeg({ agent, account, args: legArgs, session: s, prompt, boardUrl: board.url, autoApprove, model: legModel, resume: legResume, before: leg > 0 && !legResume ? s.transcript_path ?? null : null })
     if (r.reason === 'exit') { exit = r.code ?? 0; break }
     // limit or handoff: bundle, choose next, go again in this terminal
-    const cur = readSession(sid)
+    let cur = readSession(sid)
     say(r.reason === 'limit' ? `${agent} hit its usage limit${cur.limit?.detail ? `: ${cur.limit.detail.slice(0, 140)}` : ''}` : 'handing off as requested')
     const whyStopped = r.reason === 'limit' ? `${agent} usage limit` : 'handoff requested (the agent was stopped mid-turn; edits in the worktree may be half-applied)'
     let bundle = null
@@ -1149,6 +1187,18 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
     // saveSessionBundle writes the notes file before it shells out to chb, so
     // even when chb is missing and the save throws, the context is on disk
     const notesFile = join(workRoot(cur) ?? cur.cwd, '.leg', `session-${sid}.md`)
+    const out = terminalOutside(cur)
+    if (out.ask.length || (out.looked === null && autoApprove)) {
+      if (!await askOutside({ sid, out })) {
+        appendEvent(sid, { type: 'status', summary: 'ended before anyone said what happened outside; the next agent was not started' })
+        exit = 3
+        break
+      }
+    } else {
+      updateSession(sid, { outside: out })
+      if (out.looked === null) say(`Leg cannot read what ${agent} did outside this machine, so the next agent is told to look before it changes anything there`)
+    }
+    cur = readSession(sid)
     // destinations the strict harness policy refused during this hand-off
     const excluded = []
     // the destination a human picked on the board, if they picked one
@@ -1174,7 +1224,7 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
       // `type: 'reset'` tells this apart from the Notification hook's
       // `waiting` (a human being waited on). Same key, two shapes, one
       // discriminator; see the field comment in src/sessions.mjs.
-      updateSession(sid, { status: 'waiting', all_out: all, waiting: first ? { type: 'reset', agent: first.agent, account: first.account, resets_at: first.resets_at, since: new Date().toISOString() } : null }, { event: { type: 'all_out', summary: `every option is out; waiting for ${label} at ${first ? fmtReset(first.resets_at) : 'unknown'}` }, onIllegal: 'skip' })
+      standBy(sid, { all_out: all, waiting: first ? { type: 'reset', agent: first.agent, account: first.account, resets_at: first.resets_at, since: new Date().toISOString() } : null }, { type: 'all_out', summary: `every option is out; waiting for ${label} at ${first ? fmtReset(first.resets_at) : 'unknown'}` })
       const r2 = await waitInTerminal({ sid, label, resetsAt: first?.resets_at ?? null })
       if (r2 === 'cancelled') { cancelled = true; break }
       claim = claimHandoffChoice({ sid, agent, account, model: cur.model ?? null, installed, bundle, reason: r.reason, exclude: excluded, prefer, automatic: r.reason !== 'handoff' })
@@ -1245,8 +1295,10 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
     if (next.account !== 'default') refreshAccount(next.agent, next.account)
     const keepsConversation = keepsConversationRule({ from: fromRung, to: next, session: cur })
     appendEvent(sid, { type: 'handoff', summary: `${rungLabel(fromRung)} → ${rungLabel(next)}${keepsConversation ? ' (kept the conversation)' : bundle ? ` (bundle ${bundle.id})` : ''}` })
+    const notes = terminalNotes(cur.outside)
     if (keepsConversation) {
-      prompt = null
+      // it remembers its own work; what a person found since is news to it
+      prompt = cur.outside?.found ? notes : null
     } else if (bundle) {
       prompt = resumePrompt(cur, bundle, next)
     } else {
@@ -1256,6 +1308,7 @@ export async function attach(agent, args = [], { open = true, cwd: cwdOpt = null
         : 'Check git status and git diff, then continue the work.'
       prompt = `You are taking over an interactive coding session from ${agent}.${existsSync(notesFile) ? ` Read ${notesFile} in this directory first (the previous agent's notes: task, last messages, dirty files).` : ''} ${fallbackAction} The task: ${cur.task ?? 'see the recent changes'}`
     }
+    if (notes && !keepsConversation) prompt = `${prompt}\n\n${notes}`
     say(`starting ${rungLabel(next)} in this terminal ${keepsConversation ? 'with --resume: kept the conversation' : 'from the bundle'}`)
     legResume = keepsConversation ? cur.agent_session_id : null
     legModel = next.model ?? null

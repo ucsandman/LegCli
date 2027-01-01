@@ -15,7 +15,7 @@ Each line is a test you can run. All of them use fake agents on one machine
 | An agent that hits its limit mid-task is followed by another one in the same worktree, and the card ends checked | `node --test test/lifecycle.test.mjs` |
 | A card whose tests fail is shown as failed, though its agent said done; a card with no check is never shown as checked | the same file |
 | From a project id alone, a new process sorts 50 cards into 12 checked, 25 only claimed and 13 missing, and starts only the startable ones | `node --test test/project-recovery.test.mjs` |
-| A cut-off pull request or network step is not repeated | the same file |
+| A cut-off pull request is looked up before another is opened, and a step that changed something outside is not started again after a limit, an early stop, a crash or a failed test until a person says what is there | `node --test test/outside.test.mjs test/outside-terminal.test.mjs` |
 | An approval for an older version of a card is refused | `node --test test/hub.test.mjs test/hub-server.test.mjs` |
 
 These show that the mechanism does what it says. They say nothing about whether
@@ -30,6 +30,9 @@ it helps a real agent do better work.
 3. People act on fewer false "done" messages when a check stands beside the
    claim.
 4. The portable harness helps the agent a hand-off lands on.
+5. An agent told "it happened, do not do it again" does not do it again.
+6. Leg recognises the outside calls real agents make, and rarely stops for one
+   that was harmless.
 
 ## What Arena can and cannot do today
 
@@ -57,9 +60,18 @@ this repository, pinned to commit `9260719`, where both checks fail.
 | 1. harness | vanilla | the harness Leg carries over | belief 4 | yes |
 | 2. overhead | vanilla | Leg with one agent | belief 1 | needs the adapter |
 | 3. hand-off | second agent, same checkout, original prompt | second agent, same checkout, Leg's bundle | belief 2 | needs the adapter and the interruption |
+| 4. no repeat | second agent after an interrupted step outside, original prompt | the same, with Leg's question answered | beliefs 5 and 6 | needs both, and a stand-in destination that counts writes |
 
 Side A in experiment 3 is a fair rival: it has every file the first agent left.
 Comparing a hand-off with an agent that simply stopped would prove nothing.
+
+Experiment 4 counts writes that reach the stand-in, not what an agent says. It
+interrupts three ways: before the call, during it, and after it with the result
+lost. Leg fails it if one write arrives twice, or if it stops for more than one
+in ten tasks where nothing outside was changed. Three cases are known to slip
+through today and belong in it as such: a project script that posts from a step
+not marked `network`, an agent whose record Leg cannot read, and a next agent
+whose own settings let it run commands unasked.
 
 **Decided before running:**
 

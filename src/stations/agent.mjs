@@ -2,7 +2,7 @@
 // crashed server, the orchestrator re-attaches to the run it left behind),
 // the run is settled, and its verdict is applied to the card. `ops` are the
 // orchestrator's helpers; this module never imports the orchestrator.
-const UNFINISHED = ['failed', 'stalled']
+import { keepTerminals, lookFirst, lookHow, lookWhy } from '../outside.mjs'
 
 export async function run({ id, card, station, worktree, actor, ops }) {
   const { unsettledRun, unappliedRun, ledgerUpdate, pidAlive, ledgerAppend, patchRun, waitForRun, runLeg, settleRun, readCard, handoffOn, transition, apply, step, log, stillDriving } = ops
@@ -17,6 +17,12 @@ export async function run({ id, card, station, worktree, actor, ops }) {
   }
   const finished = pending ? null : unappliedRun(id, card, station.chain[card.leg]?.adapter)
   if (finished) ledgerAppend(id, { type: 'status', station: station.name, leg: card.leg, summary: `run ${finished.run} had already finished (${finished.outcome}) when Leg stopped; its verdict is applied now, no new leg launched` })
+  // Every way a card comes back to an agent ends here: a limit, an early stop, a
+  // crash, a failed test, and each button. So this is where nothing outside is repeated.
+  const first = pending || finished ? [] : lookFirst(card)
+  if (first.length) return { card: step(id, 'look_first', { why: lookWhy(first), how: lookHow(id) }, actor), done: true }
+  const terminals = pending || finished ? null : keepTerminals(card)
+  if (terminals) { ledgerUpdate(id, { patch: { terminals } }); card = readCard(id) }
   const runRecord = pending ? await waitForRun(id, pending.run) : finished ?? await runLeg(card, station, worktree)
   // fenced: another process holds this card's claim now, so the verdict is its to apply
   if (!stillDriving(id)) {
@@ -43,11 +49,9 @@ export async function run({ id, card, station, worktree, actor, ops }) {
   const result = transition(before, 'leg_result', {
     outcome: runRecord.outcome, handoff: runRecord.handoff, signal: runRecord.signal,
     adapter: station.chain[before.leg]?.adapter, run: runRecord.run,
-    uncertain: Boolean(station.chain[before.leg]?.network) && UNFINISHED.includes(runRecord.outcome),
   })
   if (runRecord.run) result.card.applied_run = runRecord.run
   let next = apply(id, before, result, actor)
-  if (next.status === 'paused') handoffOn(next, station, runRecord, worktree, ['this leg had network access and did not finish: what it did outside this repository is unknown, so check before repeating any of it'])
   if (next.status === 'handing_off') {
     handoffOn(next, station, runRecord, worktree)
     next = step(id, 'bundle_written', {}, actor)

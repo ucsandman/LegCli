@@ -42,7 +42,7 @@ export function scanLog(text) {
   return null
 }
 
-function sameDir(a, b) {
+export function sameDir(a, b) {
   const n = (x) => String(x ?? '').replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()
   return n(a) === n(b)
 }

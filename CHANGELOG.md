@@ -18,9 +18,16 @@ One inbox, a page per project, and a window of its own.
   claimed, blocked and missing from its id alone, and starts only what is safe.
 - **A green test is tied to the files it ran on.** A later edit takes the card
   out of checked.
-- **Nothing with an unknown outside effect is repeated.** A pull request cut off
-  halfway, or a network step that failed, waits for you. Before this, a restart
-  could open a second pull request.
+- **Nothing outside is done twice.** Before Leg starts an agent on work another
+  one left, it reads what the earlier one did. If it may have opened a pull
+  request, published, paid or sent something, the card or terminal waits, and
+  the inbox asks you one question: did it happen? Your answer goes to the next
+  agent. This covers usage limits, early stops, crashes, failed tests and every
+  button. Local work and calls that only read still hand off by themselves.
+- **A cut-off pull request is looked up, not reopened.** Leg asks GitHub first.
+  Records sent to DashClaw carry a key, so a second delivery makes no second row.
+- `leg card found` and `leg sessions found` answer the same question in a
+  terminal.
 - **A leg that finished just before a crash is not run again.** Leg applies the
   verdict it had written down.
 - **Two processes can no longer both take over a card whose driver died.**

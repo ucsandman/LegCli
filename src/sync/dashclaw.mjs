@@ -6,6 +6,7 @@
 // completed, failed, cancelled, pending, pending_approval, blocked.
 import http from 'node:http'
 import https from 'node:https'
+import { createHash } from 'node:crypto'
 
 export function dashclawConfig(env = process.env) {
   if ((env.LEG_SYNC_DASHCLAW || env.BATON_SYNC_DASHCLAW) !== '1') return null
@@ -24,6 +25,11 @@ const STATUS_BY_TYPE = {
   failed: 'failed', error: 'failed', status: 'completed',
 }
 
+// One event is one record, however often it is sent: DashClaw keeps a single
+// row per idempotency key and answers a repeat with that row
+// (app/api/actions/route.ts).
+const keyOf = (ev) => `leg:${createHash('sha256').update(JSON.stringify([ev.card_id ?? null, ev.ts, ev.type, ev.station ?? null, ev.leg ?? null, ev.actor ?? null, ev.summary ?? null, ev.body ?? null])).digest('hex').slice(0, 40)}`
+
 // One ledger event → one action record (the request body).
 export function actionForEvent(ev, card = null) {
   const actor = ev.actor ?? { type: 'leg' }
@@ -40,13 +46,14 @@ export function actionForEvent(ev, card = null) {
     input_summary: JSON.stringify({ card_id: ev.card_id, station: ev.station, leg: ev.leg, actor, task: card?.task ?? null }).slice(0, 4000),
     timestamp_start: ev.ts,
     timestamp_end: ev.ts,
+    idempotency_key: keyOf(ev),
   }
   if (ev.body) body.output_summary = String(ev.body).slice(0, 4000)
   return body
 }
 
 export function request(cfg, method, path, body, { timeoutMs = 5000 } = {}) {
-  const data = JSON.stringify(body ?? {})
+  const data = method === 'GET' ? '' : JSON.stringify(body ?? {})
   const url = new URL(cfg.url + path)
   const client = url.protocol === 'https:' ? https : http
   return new Promise((resolvePromise) => {
@@ -67,4 +74,24 @@ export function request(cfg, method, path, body, { timeoutMs = 5000 } = {}) {
 
 export async function record(cfg, ev, card) {
   return request(cfg, 'POST', '/api/actions', actionForEvent(ev, card))
+}
+
+// Is this event's record already there? For one an older Leg first sent with no
+// key, where sending again could make a second row. → true, false, or null when
+// DashClaw did not give an answer that settles it.
+export async function recorded(cfg, ev) {
+  const want = actionForEvent(ev)
+  const at = Date.parse(ev.ts)
+  const q = new URLSearchParams({ agent_id: want.agent_id, action_type: want.action_type, limit: '200' })
+  for (let offset = 0; offset < 2000; offset += 200) {
+    q.set('offset', String(offset))
+    const r = await request(cfg, 'GET', `/api/actions?${q}`)
+    let rows
+    try { rows = r.ok ? JSON.parse(r.text).actions : null } catch { rows = null }
+    if (!Array.isArray(rows)) return null
+    if (rows.some((a) => a.action_type === want.action_type && a.declared_goal === want.declared_goal && Date.parse(a.timestamp_start) === at)) return true
+    // newest first, so a page that ends before this event has passed its place
+    if (rows.length < 200 || rows.every((a) => Date.parse(a.timestamp_start) < at)) return false
+  }
+  return null
 }

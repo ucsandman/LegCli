@@ -4,6 +4,7 @@
 //   leg card add --repo <p> --task "<t>" --chain claude,codex [--pipeline preset|file] …
 //   leg card ls [--json] | show <id> | run <id> | rm <id> [--delete-branch] | events <id>
 //   leg card <pause|resume|kill|approve|handoff-now|rerun> <id> | reassign <id> --adapter a [--mode m]
+//   leg card found <id> --happened yes|no --evidence "what you saw"   (after looking where it would show)
 //   leg scheduler start [--ticks N] [--interval-ms N] | status | stop
 //
 // Startup cost matters here: every command, `--version` included, paid for
@@ -287,6 +288,13 @@ async function main() {
       }
       requestControl(id, { handoff: true })
       return out(`handoff requested for ${id}`)
+    }
+    if (cmd === 'found') {
+      const { FoundError, recordTerminalFound } = await import('../src/outside.mjs')
+      try {
+        return out(recordTerminalFound(id, { happened: args.happened, evidence: args.evidence }, { type: 'human', id: args.actor || 'local' })
+          ? `${id}: recorded. Its terminal starts the next agent and tells it.` : `${id}: there is no open question about it`)
+      } catch (err) { if (err instanceof FoundError) die(2, err.message); throw err }
     }
     if (cmd === 'end') { allow(s, 'end'); requestControl(id, { end: true }); return out(`end requested for ${id}`) }
     if (cmd === 'rm') {
@@ -605,6 +613,13 @@ async function main() {
       rmSync(cardDir(id), { recursive: true, force: true })
       return out(`removed ${id}`)
     }
+    if (cmd === 'found') {
+      const { FoundError, recordFound } = await import('../src/outside.mjs')
+      try {
+        const runs = recordFound(id, { happened: args.happened, evidence: args.evidence }, { type: 'human', id: args.actor || 'local' })
+        return out(runs.length ? `${id}: recorded for ${runs.join(', ').toLowerCase()}. Nothing was started; leg card resume ${id} carries on.` : `${id}: there is no open question about it`)
+      } catch (err) { if (err instanceof FoundError) die(2, err.message); throw err }
+    }
     const human = { queue: 'enqueue', pause: 'pause', resume: 'resume', kill: 'kill', approve: 'approve', 'handoff-now': 'handoff_now', rerun: 'rerun', reassign: 'reassign' }[cmd]
     if (human) {
       const { humanAction } = await import('../src/orchestrator.mjs')
@@ -612,7 +627,7 @@ async function main() {
       const next = humanAction(id, human, payload, { type: 'human', id: args.actor || 'local' })
       return out(`${next.card_id} ${next.status} at ${next.station} leg ${next.leg}`)
     }
-    die(2, `unknown card command "${cmd}" (add|ls|show|run|rm|events|queue|pause|resume|kill|approve|handoff-now|rerun|reassign)`)
+    die(2, `unknown card command "${cmd}" (add|ls|show|run|rm|events|queue|pause|resume|kill|approve|found|handoff-now|rerun|reassign)`)
   }
   if (group === 'project') {
     // What is finished, checked, stuck or ready in one repo's cards, from the

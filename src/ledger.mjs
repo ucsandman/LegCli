@@ -11,7 +11,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { SECRET_PATTERNS } from './redact.mjs'
 import { notify } from './sync/index.mjs'
-import { dashclawConfig, record } from './sync/dashclaw.mjs'
+import { dashclawConfig, record, recorded } from './sync/dashclaw.mjs'
 
 export const EVENT_TYPES = ['card_created', 'leg_started', 'leg_progress', 'leg_exited',
   'limit_detected', 'handoff_written', 'leg_resumed', 'station_done', 'bounced', 'landed',
@@ -32,7 +32,8 @@ export const PATCHABLE = ['pipeline', 'leases', 'land_attempts', 'land_mode', 't
   // cut, the TERMINAL's branch for one it adopted, which is not a name the
   // board can derive from the card id (redesign C.3's register)
   // the run whose verdict last moved this card (src/orchestrator.mjs unappliedRun)
-  'lineage', 'worktree_adopted', 'worktree_branch', 'applied_run']
+  // the terminals that worked on this card, and what they did outside (src/outside.mjs)
+  'lineage', 'worktree_adopted', 'worktree_branch', 'applied_run', 'terminals']
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i
 
 // `update --expect <contentHash>` found another card than the caller read
@@ -207,7 +208,9 @@ async function flushUnsynced(onlyCardId) {
       let ok = false
       try {
         const op = JSON.parse(line)
-        ok = (await record(cfg, op.ev, op.card)).ok
+        // a line with no key was first sent without one, so look before sending it again
+        const there = op.keyed ? false : await recorded(cfg, op.ev)
+        ok = there === true || (there === false && (await record(cfg, op.ev, op.card)).ok)
       } catch { ok = false }
       if (!ok) survivors.push(line)
     }

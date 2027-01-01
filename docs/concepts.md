@@ -599,16 +599,50 @@ stopped, it passed, and the files are still the ones it ran on. The station
 records the git tree it tested; one changed byte makes a different tree and
 takes the card out of checked, while committing the same content does not.
 
-Two things are never repeated on their own, because nobody knows whether they
-already happened:
+### Nothing outside is done twice
 
-- **A pull request.** The attempt is written down before `gh` runs. If Leg dies
-  before the answer is recorded, the card waits for you instead of opening a
-  second one.
-- **A network step.** A leg with `network: true` that failed or stalled pauses
-  the card instead of handing it to the next agent. Look at what it did
-  outside, then Resume or Kill. If the leg had finished and Leg died before
-  moving the card, its recorded verdict is applied and no agent is started.
+Work in the checkout can be redone for free. A release, a comment, a payment or
+a message cannot. So before Leg starts an agent on work another one left, it
+reads the record the earlier agent's own client kept of its calls
+(`src/outside.mjs`), and sorts each one:
+
+| call | example | then |
+|------|---------|------|
+| stays here | tests, edits, a request to `localhost` | the next agent starts by itself |
+| only reads | `gh pr view`, `curl` without a body, a web search | the same |
+| safe to repeat | a plain `git push` | the same |
+| changes something outside | `gh pr create`, `npm publish`, a `POST`, a message sent | Leg waits for you |
+| cannot be judged | a script of your own | Leg waits if the step has `network: true` |
+
+This holds however the work came back: a usage limit, an early stop, a crash, a
+failed test that sends a card back, and every button.
+
+**A card** waits as paused when any earlier agent on the step changed something
+outside, finished or not. If the record cannot be read, a step with
+`network: true` and a step that stopped early both wait.
+
+**A terminal** waits when a change has no recorded result, came back with an
+error, or was left running in the background. A change that did finish is listed
+for the next agent as done. If the record cannot be read, the next agent is told
+so and told to ask you, and with auto-approve on, where it would not ask, the
+terminal waits.
+
+Waiting means one question in the inbox: look where it would show, write what
+you saw, and press **It happened** or **It did not happen**. Your answer goes to
+the next agent word for word, and the same question is never asked twice. In a
+terminal it is `leg card found <id> --happened yes|no --evidence "…"` or
+`leg sessions found <id> …`.
+
+Two things Leg settles itself, by asking the other side first:
+
+- **A pull request.** After an attempt with no recorded end, Leg asks GitHub for
+  a pull request from that branch. Found: it is used. None: it is opened. No
+  answer: the card waits.
+- **A record sent to DashClaw.** Each carries its own key, so a second delivery
+  returns the first one's row.
+
+If a leg had finished and Leg died before moving the card, its recorded verdict
+is applied and no agent is started.
 
 `leg project show <id>` sorts a project's cards this way from the id alone, and
 `leg project resume <id>` starts only what is safe to start. See
@@ -646,7 +680,7 @@ stateDiagram-v2
     running --> waiting_human: leg:completed (next is human)
     running --> handing_off: leg:handoff (chain has a next leg)
     running --> failed: leg:handoff (chain exhausted)
-    running --> paused: leg:uncertain (network access, outcome unknown)
+    running --> paused: look_first (an earlier agent may have changed something outside)
     running --> failed: leg:auth_failed
     running --> failed: leg:launch_failed
     running --> killed: leg:killed

@@ -19,7 +19,7 @@ export const TRANSITIONS = [
   ['running', 'leg:completed', 'waiting_human', 'agent leg completed and a human station is next'],
   ['running', 'leg:handoff', 'handing_off', 'limit | incomplete | no_progress | stalled | failed and the chain has a next leg'],
   ['running', 'leg:handoff', 'failed', 'same outcomes with the chain exhausted'],
-  ['running', 'leg:uncertain', 'paused', 'a leg with network access failed or stalled and another would follow: what it did outside is unknown, so a human resumes or kills'],
+  ['running', 'look_first', 'paused', 'an earlier run of this step may have changed something outside this machine; no agent starts until a human records what the destination shows'],
   ['running', 'leg:auth_failed', 'failed', 'Leg/environment fault; no advance; human fixes and clicks Rerun'],
   ['running', 'leg:launch_failed', 'failed', 'same'],
   ['running', 'leg:killed', 'killed', 'the leg was killed from the board'],
@@ -44,8 +44,8 @@ export const TRANSITIONS = [
 ]
 
 export class IllegalTransition extends Error {
-  constructor(from, action, to) {
-    super(`illegal transition ${from} --${action}--> ${to ?? '?'}`)
+  constructor(from, action, to, message = null) {
+    super(message ?? `illegal transition ${from} --${action}--> ${to ?? '?'}`)
     this.name = 'IllegalTransition'
   }
 }
@@ -133,13 +133,15 @@ export function transition(card, action, payload = {}) {
           events.push(ev('failed', `${tag}: ${outcome}; chain exhausted at ${s.name}`))
           return { card: { ...card, status: 'failed', failure: outcome }, events }
         }
-        if (payload.uncertain) {
-          events.push(ev('paused', `${tag}: ${outcome} with network access; check what it did outside this repository, then Resume or Kill`))
-          return { card: { ...card, status: 'paused', handoff_outcome: outcome }, events }
-        }
         return { card: { ...card, status: 'handing_off', handoff_outcome: outcome, next_leg: card.leg + 1 }, events }
       }
       throw new Error(`unknown leg outcome "${outcome}"`)
+    }
+    // the one gate before an agent is launched (src/outside.mjs lookFirst)
+    case 'look_first': {
+      assertStatus(card, action, ['running'])
+      events.push(ev('paused', `before repeating ${card.station}: ${payload.why}`, payload.how))
+      return { card: { ...card, status: 'paused' }, events }
     }
     case 'bundle_written': {
       assertStatus(card, action, ['handing_off'])

@@ -115,20 +115,57 @@
     return b
   }
 
+  // Did it happen? Only a person can look where it would show. What they typed
+  // is kept across a redraw, and neither answer is the suggested one.
+  const typed = new Map()
+  function foundForm(e) {
+    const id = `found-${e.id}`
+    const input = el('input', { type: 'text', id, 'data-key': id, autocomplete: 'off', maxlength: '500', placeholder: 'A link, or what you saw there' })
+    input.value = typed.get(e.id) || ''
+    input.addEventListener('input', () => typed.set(e.id, input.value))
+    const error = el('p', { class: 'hub-problem', role: 'alert', hidden: true })
+    const buttons = [['yes', 'It happened'], ['no', 'It did not happen']].map(([happened, label]) => {
+      const b = el('button', { type: 'button', class: 'btn btn-secondary', 'data-key': `${id}:${happened}`, 'aria-label': `${label}: ${e.title}` }, [label])
+      b.addEventListener('click', () => save(happened))
+      return b
+    })
+    async function save(happened) {
+      buttons.forEach((b) => { b.disabled = true })
+      try {
+        await api('/api/inbox/found', { method: 'POST', body: { id: e.id, revision: e.action.revision, happened, evidence: input.value } })
+        typed.delete(e.id)
+        toast(e.action.carries_on ? 'Saved. Leg carries on and tells the next agent.' : 'Saved. Nothing was started.')
+        refresh(true)
+      } catch (err) {
+        buttons.forEach((b) => { b.disabled = false })
+        if (err.status !== 400) { toast(err.message); refresh(true); return }
+        error.textContent = sentence(err.message)
+        error.hidden = false
+        input.focus()
+      }
+    }
+    return el('div', { class: 'hub-form', role: 'group', 'aria-label': e.action.what }, [
+      el('label', { for: id }, [`${e.action.what}. ${e.action.carries_on ? 'Leg then carries on, and tells the next agent.' : 'Nothing is started by this.'}`]),
+      el('div', { class: 'hub-actions' }, [input, ...buttons]), error,
+    ])
+  }
+
   function inboxRow(e, lead) {
     const [word, tone] = STATUS[e.status] || [e.status, 'warn']
     const closes = e.expires_at && Date.parse(e.expires_at) > Date.now() ? `closes in ${ago(Date.parse(e.expires_at) - Date.now())}` : ''
     const facts = e.evidence || []
+    const approves = e.action && e.action.type === 'approve'
     return el('li', { class: 'hub-row', 'data-id': e.id }, [
       el('p', { class: 'hub-status' }, [el('span', { class: `mark${tone ? ` tone-${tone}` : ''}`, 'aria-hidden': 'true' }), word]),
       el('div', { class: 'hub-body' }, [
         el('p', { class: 'hub-title' }, [e.title]),
         el('p', { class: 'hub-meta' }, [[e.project, e.who, e.seen_in.map((s) => SOURCE[s] || s).join(' and ')].filter(Boolean).join(', ')]),
         e.detail ? el('p', { class: 'hub-detail' }, [e.detail]) : null,
-        e.action ? el('p', { class: 'hub-detail' }, [`Approving does this: ${e.action.what}`]) : null,
+        approves ? el('p', { class: 'hub-detail' }, [`Approving does this: ${e.action.what}`]) : null,
         ...(e.problems || []).map((p) => el('p', { class: 'hub-problem' }, [sentence(p)])),
         e.stale_since ? el('p', { class: 'hub-problem' }, [`Last read ${since(e.stale_since)}. It may have changed since.`]) : null,
-        e.action || (e.links || []).length ? el('div', { class: 'hub-actions' }, [e.action ? approveButton(e, lead) : null, ...(e.links || []).map(linkOut)]) : null,
+        e.action && !approves ? foundForm(e) : null,
+        approves || (e.links || []).length ? el('div', { class: 'hub-actions' }, [approves ? approveButton(e, lead) : null, ...(e.links || []).map(linkOut)]) : null,
         facts.length ? more(`ev:${e.id}`, 'Evidence', [el('dl', { class: 'hub-facts' }, facts.flatMap((f) => [el('dt', {}, [f.label]), el('dd', {}, [f.value || 'none', f.checked_by ? el('span', { class: 'hub-by' }, [`checked by ${f.checked_by}`]) : null])]))]) : null,
       ]),
       el('p', { class: 'hub-when' }, [closes || since(e.at)]),
@@ -147,7 +184,7 @@
     const read = connected.filter((s) => s.volume).map((s) => `${s.id === 'leg' ? 'its own work' : `${SOURCE[s.id] || s.label}${s.id === 'dashclaw' && s.where ? ` at ${s.where}` : ''}`} (${s.volume.read})`)
     sub.replaceChildren(`Leg read ${and(read) || 'nothing'}.${only ? ' Showing one project. ' : ''}`, ...(only ? [el('a', { href: '/inbox' }, ['Show every project'])] : []))
     const notes = connected.filter((s) => s.error || s.note).map((s) => el('p', { class: 'hub-problem' }, [`${s.label}: ${s.error || s.note}${s.state === 'stale' && s.read_at ? ` Showing what it said ${since(s.read_at)}.` : ''}`]))
-    const firstAction = needs.find((e) => e.action)
+    const firstAction = needs.find((e) => e.action && e.action.type === 'approve')
     return [
       notes.length ? el('div', { class: 'hub-notes' }, [...notes, el('p', { class: 'hub-meta' }, [el('a', { href: '/health' }, ['See every source on Health'])])]) : null,
       needs.length ? region(head('Needs you', needs.length), el('ul', { class: 'hub-list' }, needs.map((e) => inboxRow(e, e === firstAction)))) : null,

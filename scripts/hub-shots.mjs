@@ -6,7 +6,7 @@
 //
 //   node scripts/hub-shots.mjs [tag]
 import { chromium } from 'playwright'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runLifecycle } from './demo-lifecycle.mjs'
@@ -72,11 +72,24 @@ try {
     await see(page, '#toast', 'Approved: Add a wishlist')
     await row.locator('.hub-status', { hasText: 'checked by Leg' }).waitFor({ timeout: 40000 })
   })
+  await step('say what happened outside', async (page) => {
+    await page.goto(`${demo.url}/inbox`)
+    const row = page.locator(`[data-id="leg:card:${demo.ids.outside}"]`)
+    await row.getByRole('button', { name: /^It happened/ }).click()
+    await row.locator('[role=alert]', { hasText: 'Say what shows it' }).waitFor({ timeout: 15000 })
+    const field = row.getByRole('textbox')
+    await field.fill('v1.4.0 is on the releases page')
+    await row.getByRole('button', { name: /^It happened/ }).click()
+    await see(page, '#toast', 'Leg carries on')
+    await row.locator('.hub-status', { hasText: 'completed' }).waitFor({ timeout: 40000 })
+    const told = readFileSync(join(demo.home, 'cards', demo.ids.outside, 'runs', '2', 'prompt.txt'), 'utf8')
+    if (!/it happened\. Do not do it again\. Seen there: v1\.4\.0 is on the releases page/.test(told)) throw new Error('the next agent was not told')
+  })
 } finally {
   await browser.close()
   await demo.stop()
   rmSync(demo.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 console.log(JSON.stringify(report, null, 1))
-console.log(`${Object.keys(report).length} of 13 checks ran (10 pages, 3 uses), ${bad} with a problem`)
-process.exitCode = bad || Object.keys(report).length !== 13 ? 1 : 0
+console.log(`${Object.keys(report).length} of 14 checks ran (10 pages, 4 uses), ${bad} with a problem`)
+process.exitCode = bad || Object.keys(report).length !== 14 ? 1 : 0

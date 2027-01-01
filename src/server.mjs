@@ -24,7 +24,8 @@ import { createCard, CardInputError } from './cards.mjs'
 import { IllegalTransition, availableActions, NON_TERMINAL, TERMINAL } from './chain.mjs'
 import { held } from './leases.mjs'
 import { PRESETS } from './presets.mjs'
-import { StaleApproval, approveCard, createHub } from './hub/inbox.mjs'
+import { StaleApproval, answerFound, approveCard, createHub } from './hub/inbox.mjs'
+import { FoundError } from './outside.mjs'
 import { buildProjects } from './hub/projects.mjs'
 import { PATH_SOURCES, connectSource, disconnectSource } from './hub/config.mjs'
 import { SourceError } from './hub/contract.mjs'
@@ -1692,8 +1693,20 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
         try {
           const card = await approveCard(body.id, body.revision, actor)
           hub.forget('leg')
-          return send(res, 200, { card: summarize(card) })
+          return send(res, 200, card ? { card: summarize(card) } : { recorded: true })
         } catch (err) {
+          if (err instanceof StaleApproval || err instanceof IllegalTransition) return send(res, 409, { error: err.message })
+          throw err
+        }
+      }
+      if (req.method === 'POST' && path === '/api/inbox/found') {
+        const body = (await readBody(req)) ?? {}
+        try {
+          const card = await answerFound(body.id, body.revision, { happened: body.happened, evidence: body.evidence }, actor)
+          hub.forget('leg')
+          return send(res, 200, card ? { card: summarize(card) } : { recorded: true })
+        } catch (err) {
+          if (err instanceof FoundError) return send(res, 400, { error: err.message })
           if (err instanceof StaleApproval || err instanceof IllegalTransition) return send(res, 409, { error: err.message })
           throw err
         }

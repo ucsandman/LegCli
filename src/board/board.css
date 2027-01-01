@@ -1029,6 +1029,7 @@ input[type="number"] { font: inherit; font-size: var(--t-0); color: var(--text);
   .hub-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
   .hub-when { order: 1; margin-left: auto; }
   .hub-body { order: 2; flex: 1 0 100%; }
+  .hub-form input { flex-basis: 100%; }
   .hub-facts--wide { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .hub-facts--wide dd { margin-bottom: 12px; }
 }

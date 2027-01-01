@@ -9,8 +9,10 @@ import { humanAction } from '../orchestrator.mjs'
 import { contentHash } from '../fsx.mjs'
 import { readCard } from '../store.mjs'
 import { treeOf } from '../artifact.mjs'
+import { readSession } from '../sessions.mjs'
+import { recordFound, recordTerminalFound, terminalAsks } from '../outside.mjs'
 import { standing } from '../project.mjs'
-import leg, { cardRevision } from './adapters/leg.mjs'
+import leg, { cardRevision, foundRevision, terminalRevision } from './adapters/leg.mjs'
 import dashclaw from './adapters/dashclaw.mjs'
 import agentComms from './adapters/agent-comms.mjs'
 import agnostic from './adapters/agnostic.mjs'
@@ -125,13 +127,15 @@ export function createHub({ adapters = ADAPTERS, config = readHubConfig, now = D
 
 export class StaleApproval extends Error {}
 
-// The inbox's only write: approve one of Leg's own cards, and only the exact
+// The inbox writes two things, both on Leg's own work: an approval of a card, and
+// what a person found when they looked at a destination. An approval is only the exact
 // request that was on screen: the card, and the files it would let through. The
 // write itself names the card that was checked, so a change another process
 // makes after the check is refused by the ledger and not written over.
+const cardOf = (eventId) => { const id = /^leg:card:(card-[a-z0-9._-]+)$/i.exec(String(eventId))?.[1]; return { id, card: id ? readCard(id) : null } }
+
 export async function approveCard(eventId, revision, actor) {
-  const id = /^leg:card:(card-[a-z0-9._-]+)$/i.exec(String(eventId))?.[1]
-  const card = id ? readCard(id) : null
+  const { id, card } = cardOf(eventId)
   if (!card) throw new StaleApproval('Leg can only approve its own cards, and this is not one it has.')
   if ((await standing(card)).state !== 'approval') throw new StaleApproval('This card is no longer waiting for an approval. Nothing was approved.')
   const tree = card.worktree ? await treeOf(card.worktree) : null
@@ -140,4 +144,26 @@ export async function approveCard(eventId, revision, actor) {
   const changed = (what) => new StaleApproval(`${what} changed after the page showed it. Nothing was approved; read it again first.`)
   if (!now || now.worktree !== card.worktree || typeof revision !== 'string' || cardRevision(now, tree) !== revision) throw changed(tree ? 'This card or its files' : 'This card')
   try { return humanAction(id, 'approve', {}, actor, { expect: contentHash(now) }) } catch (err) { throw err.code === 'CARD_CHANGED' ? changed('This card') : err }
+}
+
+// What is at the destination, from the person who looked. It answers the
+// question that was on screen and no other, and a card that was paused on that
+// question carries on, with the answer in front of its next agent.
+export async function answerFound(eventId, revision, answer, actor) {
+  const sid = /^leg:session:([a-z0-9._-]+)$/i.exec(String(eventId))?.[1]
+  if (sid) {
+    const s = readSession(sid)
+    if (!s || !terminalAsks(s)) throw new StaleApproval('This terminal has no open question any more. Nothing was recorded.')
+    if (terminalRevision(s) !== revision) throw new StaleApproval('This terminal changed after the page showed it. Nothing was recorded; read it again first.')
+    if (!recordTerminalFound(sid, answer, actor)) throw new StaleApproval('Somebody else answered this a moment ago. Nothing was recorded.')
+    return null
+  }
+  const { id, card } = cardOf(eventId)
+  if (!card) throw new StaleApproval('Leg can only record this on its own cards, and this is not one it has.')
+  const { look } = await standing(card)
+  if (!look) throw new StaleApproval('This card has no open question any more. Nothing was recorded.')
+  if (typeof revision !== 'string' || foundRevision(card, look) !== revision) throw new StaleApproval('This card changed after the page showed it. Nothing was recorded; read it again first.')
+  if (!recordFound(id, answer, actor).length) throw new StaleApproval('Somebody else answered this a moment ago. Nothing was recorded.')
+  const now = readCard(id)
+  return now.status === 'paused' ? humanAction(id, 'resume', {}, actor) : now
 }

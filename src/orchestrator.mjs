@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { withFileLock } from './fsx.mjs'
-import { transition } from './chain.mjs'
+import { IllegalTransition, transition } from './chain.mjs'
 import { stationIndex } from './pipeline.mjs'
 import { ensure as ensureWorktree } from './worktree.mjs'
 import { renderContract, writeContract, legPrompt } from './contract.mjs'
@@ -21,6 +21,7 @@ import {
   RUNNER, BATON_ACTOR, readCard, ledgerAppend, ledgerUpdate, cardDir, sleep,
 } from './store.mjs'
 import { scrub, updateRun } from './runner.mjs'
+import { foundLines, lookFirst, lookHow, lookWhy, outsideOf } from './outside.mjs'
 import { prepareHarnessForHandoff, harnessLine } from './harness/index.mjs'
 import * as agentStation from './stations/agent.mjs'
 import * as testStation from './stations/test.mjs'
@@ -160,7 +161,9 @@ function patchRun(id, n, fields) {
 
 function settleRun(id, run, card) {
   const { outcome, handoff, signal, reason } = run
-  patchRun(id, run.run, { settled_at: new Date().toISOString(), verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
+  if (!run.run) return
+  // read now, while the agent's own record of its calls is certain to be there
+  patchRun(id, run.run, { settled_at: new Date().toISOString(), outside: outsideOf(card, run), verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
 }
 
 function pidAlive(pid) {
@@ -215,7 +218,7 @@ async function runLeg(card, station, worktree) {
   const entry = station.chain[card.leg]
   if (!entry) throw new Error(`no chain entry for leg ${card.leg} at ${station.name}`)
   const resumed = card.leg > 0 || card.resume_from_bundle === true
-  const contractText = await renderContract({ card, station, leg: card.leg, entry, worktree, resumed, bounceReason: card.bounce_reason })
+  const contractText = await renderContract({ card, station, leg: card.leg, entry, worktree, resumed, bounceReason: card.bounce_reason, outside: foundLines(card.card_id) })
   writeContract(worktree, contractText)
   let resumeText = null
   if (resumed) {
@@ -244,7 +247,7 @@ async function runLeg(card, station, worktree) {
     if (line) { try { ledgerAppend(card.card_id, { type: harness.proceed ? 'harness' : 'harness_blocked', station: station.name, leg: card.leg, summary: line, body: [...(harness.attention ?? []).map((a) => `attention ${a.component}: ${a.reason}`), ...(harness.dropped ?? []).map((d) => `dropped ${d.component}: ${d.item}: ${d.reason}`)].join('\n') || undefined }) } catch (err) { log(`harness event not recorded: ${scrub(String(err.message)).slice(0, 160)}`) } }
     if (!harness.proceed) return { status: 'failed', outcome: 'launch_failed', handoff: true, signal: 'none', reason: `strict harness policy refused ${entry.adapter}: ${harness.reason ?? harness.state}`, run: null, exit_code: null }
   }
-  const args = ['launch', '--card', card.card_id, '--adapter', entry.adapter, '--prompt-file', promptFile, '--cwd', worktree, '--driver-pid', String(process.pid)]
+  const args = ['launch', '--card', card.card_id, '--adapter', entry.adapter, '--prompt-file', promptFile, '--cwd', worktree, '--driver-pid', String(process.pid), '--station', station.name, '--leg', String(card.leg)]
   if (entry.mode) args.push('--mode', entry.mode)
   if (entry.maxTurns) args.push('--max-turns', String(entry.maxTurns))
   if (entry.model) args.push('--model', String(entry.model))
@@ -381,6 +384,10 @@ export function humanAction(id, action, payload = {}, actor = { type: 'human', i
   const card = readCard(id)
   if (!card) throw new Error(`card not found: ${id}`)
   const result = transition(card, action, payload)
+  if (action === 'resume') {
+    const first = lookFirst(card)
+    if (first.length) throw new IllegalTransition(card.status, action, null, `Look first. ${lookWhy(first)} ${lookHow(id)}`)
+  }
   // asking for the leg again outranks a verdict a crash kept from the card
   const last = ['rerun', 'reassign'].includes(action) ? latestRun(id) : null
   if (last?.settled_at) result.card.applied_run = last.run

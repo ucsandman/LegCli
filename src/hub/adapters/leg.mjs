@@ -7,6 +7,7 @@ import { eachLimited, projectId, standing } from '../../project.mjs'
 import { listCards } from '../../store.mjs'
 import { isActive, listSessions, readLandings, readRequests, workRoot } from '../../sessions.mjs'
 import { canonPath } from '../../fsx.mjs'
+import { askWhy, terminalAsks } from '../../outside.mjs'
 
 const DAY = 86400000
 const WINDOW_MS = 7 * DAY
@@ -64,6 +65,11 @@ function conflictEvents(sessions, cards) {
 // A permission prompt's message is the call itself, so it needs its sentence.
 export const waitingText = (w) => (!w?.message ? 'It is waiting for your answer in its terminal.' : w.type === 'permission_prompt' ? `It asks to run ${w.message}` : w.message)
 
+const callRows = (label, calls) => (calls?.length ? calls.slice(0, 5).map((c) => ({ label, value: `${c.what} (${c.state})` })) : [{ label, value: 'No record of its calls that Leg can read' }])
+const lookAt = (calls) => `Look where ${calls?.length ? `"${calls[0].what}"` : 'it'} would show, then say what is there`
+export const terminalRevision = (s) => revisionOf(s.session_id, s.outside.at, s.outside.ask)
+const terminalFoundAction = (s) => ({ type: 'found', label: 'Save', revision: terminalRevision(s), carries_on: true, what: lookAt(s.outside.ask) })
+
 function sessionEvents(s, now) {
   const base = { source: 'leg', who: login(s), project: s.repo_name ?? baseName(s.cwd), links: [{ label: 'Open terminal', href: `/#session=${encodeURIComponent(s.session_id)}` }] }
   const title = s.task ? text(s.task, 160) : `${login(s)} terminal ${shortId(s.session_id)}`
@@ -72,6 +78,7 @@ function sessionEvents(s, now) {
   if (isActive(s)) {
     const w = s.waiting && typeof s.waiting === 'object' ? s.waiting : null
     if (w && w.type === 'reset') out.push(row({ status: 'blocked', detail: 'Every login is at its limit. It carries on by itself at the first reset.', at: w.since, expires_at: Number.isFinite(w.resets_at) ? w.resets_at * 1000 : null }))
+    else if (terminalAsks(s)) out.push(row({ status: 'waiting', needs_you: true, detail: `${askWhy(s.outside)}. The next agent waits for your answer.`, at: w.since, evidence: callRows(s.agent, s.outside.ask), action: terminalFoundAction(s) }))
     else if (w?.type) out.push(row({ status: 'waiting', needs_you: true, detail: waitingText(w), at: w.since }))
     else out.push(row({ status: 'running', at: s.last_activity ?? s.updated_at }))
     for (const r of readRequests(s.session_id).filter((x) => x.state === 'pending')) {
@@ -95,6 +102,13 @@ function approveAction(card, tree) {
   return { type: 'approve', label: 'Approve', what: `${what}.`, revision: cardRevision(card, tree) }
 }
 
+// The question a person answers by looking somewhere Leg cannot: did it happen?
+export const foundRevision = (card, look) => revisionOf(cardRevision(card), look.map((r) => r.run))
+const foundAction = (card, look) => ({
+  type: 'found', label: 'Save', revision: foundRevision(card, look), carries_on: card.status === 'paused',
+  what: lookAt(look[0].calls),
+})
+
 function cardEvent(card, st, tree) {
   const [status, needs] = CARD[st.state]
   const waits = st.state === 'approval'
@@ -111,12 +125,13 @@ function cardEvent(card, st, tree) {
         { label: 'Card', value: card.card_id },
         st.state === 'verified' ? { label: 'Check', value: st.why, checked_by: 'Leg' } : null,
         st.state === 'unverified' ? { label: 'Check', value: st.why } : null,
+        ...(st.look ?? []).flatMap((r) => callRows(`${r.name}, ${r.adapter}`, r.calls)),
       ],
       links: [
         { label: 'Open card', href: `/#card=${encodeURIComponent(card.card_id)}` },
         card.pr_url && /^https:\/\//.test(card.pr_url) ? { label: 'Open pull request', href: card.pr_url, external: true } : null,
       ],
-      action: waits && !unread ? approveAction(card, tree) : null,
+      action: waits && !unread ? approveAction(card, tree) : st.look ? foundAction(card, st.look) : null,
     }),
     project_id: safeProject(card.repo),
   }

@@ -141,6 +141,7 @@ association or automatic start.
 |-------|------|
 | `GET /api/inbox` | the list, with the state of every source |
 | `POST /api/inbox/approve` `{id, revision}` | approve one Leg card, if it is still that revision |
+| `POST /api/inbox/found` `{id, revision, happened, evidence}` | record what a person saw outside, for the question that was on screen |
 | `GET /api/projects` | the projects |
 | `GET /api/hub` | the sources and their health |
 | `POST`, `DELETE /api/hub/sources` `{id, path}` | connect or disconnect a folder |
@@ -171,11 +172,20 @@ event shape and the status words.
 - Recovery from a project id is tested with a scripted process and fake
   agents. What a real model does with the same record has not been measured;
   see [arena-plan.md](arena-plan.md).
-- `network: true` on a chain entry is the only signal that a leg may have acted
-  outside the repository. A leg without it hands off as before. A leg with it
-  that fails or stalls waits for you, but one that reaches its usage limit or
-  stops early by itself still hands off, and the next agent may repeat a step
-  the first one already did.
+- Leg knows a command that changes something outside by its name and flags. A
+  script of your own that posts somewhere, on a step without `network: true`, is
+  not recognised. Neither is a step like that which finished and whose record
+  cannot be read.
+- Claude Code, Codex, Grok and agy leave a record Leg can read. An agent of your
+  own does not: its card always waits for you when it stops early, and its
+  terminal hands off with a warning to the next agent. The warning is advice: if
+  that agent's own settings allow a command without asking, nothing stops it.
+- agy writes its record a little late, so Leg trusts one only when it ends at
+  rest and has no step missing. That is how every limit seen so far ended. An
+  agy killed in the middle of a step counts as an agent Leg cannot read, and so
+  does one whose helper agents did the work.
+- Your answer to "did it happen?" is taken as you give it. Leg checks the
+  destination itself only for pull requests and DashClaw records.
 - A card's claim is tied to a process id. If the system reuses that id for
   another program, the card stays held until that program exits.
 - Claims, leases and duplicate receipts between agents are enforced and tested

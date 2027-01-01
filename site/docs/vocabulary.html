@@ -110,9 +110,9 @@ table in <a href="/docs/cli-contracts#the-terminal-lifecycle">cli-contracts.md</
 </tr>
 <tr>
 <td><code>waiting</code></td>
-<td>waiting for reset</td>
+<td>waiting for reset, or waiting on you</td>
 <td>yes</td>
-<td>every option is walled; the terminal counts down to the first reset (<code>session.waiting</code>) and then starts that agent from the bundle</td>
+<td>every option is walled and the terminal counts down to the first reset, or a step outside has no confirmed result and it waits for you to say what is there (<code>session.waiting.type</code>: <code>reset</code> or <code>outside</code>); then the next agent starts from the bundle</td>
 </tr>
 <tr>
 <td><code>handed_off</code></td>
@@ -664,7 +664,7 @@ across <code>src/chain.mjs</code>, <code>src/orchestrator.mjs</code>, <code>src/
 </tr>
 <tr>
 <td><code>paused</code></td>
-<td>a human clicked Pause, or a leg with network access failed or stalled and another would have followed</td>
+<td>a human clicked Pause, or starting the next agent could repeat something outside this machine (&quot;before repeating <station>: …&quot;)</td>
 </tr>
 <tr>
 <td><code>resumed</code></td>
@@ -879,7 +879,7 @@ README&#39;s drawer description.</li>
 &quot;Station kinds&quot; list both use <code>agent</code>/<code>human</code>/<code>test</code>/<code>land</code>.</li>
 <li>CLI human-action verbs in <code>bin/leg.mjs</code> (<code>pause</code>, <code>resume</code>, <code>kill</code>,
 <code>approve</code>, <code>handoff-now</code>, <code>rerun</code>, <code>reassign</code>) are the same 7 words as
-<code>HUMAN_ACTIONS</code>, spelled with hyphens instead of underscores on the CLI
+<code>HUMAN_ACTIONS</code> (<code>found</code> is not one: it records an answer and moves nothing), spelled with hyphens instead of underscores on the CLI
 surface (<code>handoff-now</code> vs <code>handoff_now</code>), a deliberate, consistent
 per-surface convention, not a mismatch.</li>
 <li>One mismatch found: the bounce chip splits on the first colon <strong>or</strong>
