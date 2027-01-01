@@ -10,7 +10,7 @@
 import http from 'node:http'
 import https from 'node:https'
 import { SourceError, event, time } from '../contract.mjs'
-import { DASHCLAW_KEY_ENV } from '../config.mjs'
+import { DASHCLAW_KEY_ENV, dashclawUrl } from '../config.mjs'
 
 const LIMIT = 50
 const MAX_BYTES = 4 * 1024 * 1024
@@ -65,11 +65,12 @@ export default {
   capabilities: { inbox: 'read', approve: 'in DashClaw only' },
   where: (cfg) => (cfg?.url ? new URL(cfg.url).host : null),
   async read(cfg, { now = Date.now(), timeoutMs = 6000 } = {}) {
-    const host = new URL(cfg.url).host
+    const origin = dashclawUrl(cfg.url) // hub.json can be edited by hand, and the key goes there
+    const { host } = new URL(origin)
     const key = process.env[DASHCLAW_KEY_ENV]
-    if (!key) throw new SourceError(`${DASHCLAW_KEY_ENV} is not set where the board was started`)
+    if (!key) throw new SourceError(`${DASHCLAW_KEY_ENV} is not set here. Set it where you start the board`)
     let r
-    try { r = await get(`${cfg.url}/api/actions?status=pending_approval&limit=${LIMIT}`, key, timeoutMs) } catch (err) { throw new SourceError(`could not reach ${host}: ${err.message}`) }
+    try { r = await get(`${origin}/api/actions?status=pending_approval&limit=${LIMIT}`, key, timeoutMs) } catch (err) { throw new SourceError(`could not reach ${host}: ${err.message}`) }
     if (r.status === 401 || r.status === 403) throw new SourceError(`${host} refused the key (${r.status}). Check that the key belongs to this DashClaw`)
     if (r.status !== 200) throw new SourceError(`${host} answered ${r.status}`)
     let body = null
@@ -78,7 +79,7 @@ export default {
     const read = body.actions.length
     const total = Number.isFinite(Number(body.total)) ? Math.max(read, Number(body.total)) : read
     return {
-      events: rowsToEvents(body.actions, { origin: cfg.url, now }),
+      events: rowsToEvents(body.actions, { origin, now }),
       complete: total <= read, volume: { read, total },
       note: total > read ? `Showing ${read} of ${total} pending approvals.` : null,
     }

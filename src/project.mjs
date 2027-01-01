@@ -34,6 +34,9 @@ export const projectCards = (id, cards = listCards()) => cards.filter((c) => c.r
 
 const isLeg = (e) => ['leg', 'baton'].includes(e.actor?.type)
 
+// "C:\\...\\node.exe C:\\...\\npm-cli.js test" is how npm test starts on Windows
+export const plainCommand = (c) => String(c ?? '').replace(`${process.execPath} `, 'node ').replace(/^node .*?[\\/]npm-cli\.js /i, 'npm ')
+
 // The last check Leg itself ran on a finished card, and what it was run on.
 // An agent's own claim is never one: only events Leg wrote count, and only
 // those after the last leg started.
@@ -46,10 +49,10 @@ export function lastCheck(events) {
     if (e.type === 'landed') {
       let body = null
       try { body = JSON.parse(e.body ?? '') } catch { /* an older landing carries no body */ }
-      if (body?.sha) check = { kind: 'landed', green: Boolean(body.tests), command: body.tests ?? null, sha: body.sha, at: e.ts }
+      if (body?.sha) check = { kind: 'landed', green: Boolean(body.tests), command: body.tests ? plainCommand(body.tests) : null, sha: body.sha, at: e.ts }
     }
     const m = e.type === 'status' ? /^test (green|red): (.*)$/.exec(e.summary ?? '') : null
-    if (m) check = { kind: 'test', green: m[1] === 'green', command: m[2], tree: treeIn(e.body), at: e.ts }
+    if (m) check = { kind: 'test', green: m[1] === 'green', command: plainCommand(m[2]), tree: treeIn(e.body), at: e.ts }
   }
   return check
 }
@@ -80,9 +83,10 @@ const UNFINISHED = ['failed', 'stalled']
 export function uncertainEffect(card, { runs = readRuns(card.card_id), attempt = readPrAttempt(join(cardDir(card.card_id), 'land')) } = {}) {
   if (attempt?.state === 'started') return 'Opening its pull request was cut off, so one may already exist.'
   const last = runs[runs.length - 1]
-  if (!last || !stationOf(card)?.chain?.[card.leg]?.network) return null
-  // Leg pauses such a card itself, so one that is queued again was looked at
-  if (card.status === 'queued' && last.settled_at) return null
+  // the run says whether IT had network access; the card may be a leg further on
+  if (!last || !(last.network ?? stationOf(card)?.chain?.[card.leg]?.network)) return null
+  // Leg pauses such a card itself, so one that moved on since was looked at
+  if (['queued', 'needs_approval'].includes(card.status) && last.settled_at) return null
   return !last.outcome || UNFINISHED.includes(last.outcome) ? 'Its agent had network access and did not finish, so what it did outside is unknown.' : null
 }
 

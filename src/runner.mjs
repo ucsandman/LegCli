@@ -252,7 +252,7 @@ async function main() {
     const driverPid = args['driver-pid'] ? parseInt(args['driver-pid'], 10) : null
     writeRun(id, n, {
       card_id: id, run: n, adapter: adapterName, mode: opts.mode ?? null,
-      max_turns: opts.maxTurns ?? null, model: opts.model ?? null, resume: opts.resume ?? null, cwd,
+      max_turns: opts.maxTurns ?? null, model: opts.model ?? null, resume: opts.resume ?? null, network: Boolean(opts.network), cwd,
       status: 'launching', supervisor_pid: null, agent_pid: null,
       driver_pid: Number.isInteger(driverPid) ? driverPid : null,
       started_at: now(), outcome: null,

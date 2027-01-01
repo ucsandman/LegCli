@@ -689,7 +689,8 @@ before the answer is recorded, the card waits for you instead of opening a
 second one.</li>
 <li><strong>A network step.</strong> A leg with <code>network: true</code> that failed or stalled pauses
 the card instead of handing it to the next agent. Look at what it did
-outside, then Resume or Kill.</li>
+outside, then Resume or Kill. If the leg had finished and Leg died before
+moving the card, its recorded verdict is applied and no agent is started.</li>
 </ul>
 <p><code>leg project show &lt;id&gt;</code> sorts a project&#39;s cards this way from the id alone, and
 <code>leg project resume &lt;id&gt;</code> starts only what is safe to start. See

@@ -41,7 +41,7 @@ export default {
     if (!tools.length && !unknown) throw new SourceError('no declick adapters are in that folder')
     return {
       events: [], complete: true, volume: { read: tools.length, total: tools.length + unknown },
-      health: { tools }, note: unknown ? `${unknown} adapters use a manifest version Leg does not know.` : null,
+      health: { tools }, note: unknown ? `${unknown} ${unknown === 1 ? 'adapter uses' : 'adapters use'} a manifest version Leg does not know.` : null,
     }
   },
 }

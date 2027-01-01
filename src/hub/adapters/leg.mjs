@@ -14,9 +14,10 @@ const shortId = (id) => String(id).split('-').pop()
 const safeProject = (repo) => { try { return repo ? projectId(repo) : null } catch { return null } }
 const login = (s) => (s.account && s.account !== 'default' ? `${s.agent}/${s.account}` : s.agent)
 
-// Exactly what a person agrees to when they press Approve. Any write to the
-// card in between makes a different one, and the click is refused.
-export const cardRevision = (c) => revisionOf(c.card_id, c.status, c.station, c.leg, c.updated_at, c.pipeline, c.pr_url ?? null)
+// Exactly what a person agrees to when they press Approve: the card, and the
+// files it would let through. Any change to either in between makes a different
+// one, and the click is refused.
+export const cardRevision = (c, tree = null) => revisionOf(c.card_id, c.status, c.station, c.leg, c.updated_at, c.pipeline, c.pr_url ?? null, tree)
 
 const canon = (p) => { try { return p ? canonPath(p) : null } catch { return null } }
 export const filesOf = (s) => [...new Set([...(s.files_touched ?? []), ...(s.files_dirty ?? [])].map((f) => String(f).replace(/\\/g, '/')))]
@@ -86,16 +87,18 @@ const CARD = {
 }
 
 // What the click starts, named in the button's own sentence.
-function approveAction(card) {
+function approveAction(card, tree) {
   const station = (card.pipeline ?? []).find((s) => s.name === card.station)
   const next = station?.chain?.[card.leg]
   const what = card.status === 'needs_approval' ? `Let ${next?.adapter ?? 'the next agent'} take over at ${card.station}`
     : card.pr_url ? 'Mark the pull request as handled' : `Mark ${card.station} as done`
-  return { type: 'approve', label: 'Approve', what: `${what}.`, revision: cardRevision(card) }
+  return { type: 'approve', label: 'Approve', what: `${what}.`, revision: cardRevision(card, tree) }
 }
 
-function cardEvent(card, st) {
+function cardEvent(card, st, tree) {
   const [status, needs] = CARD[st.state]
+  const waits = st.state === 'approval'
+  const unread = waits && card.worktree && !tree
   // a backlog card is nobody's approval yet; it is a card that was not started
   if (card.status === 'backlog') return null
   return {
@@ -103,7 +106,7 @@ function cardEvent(card, st) {
       id: `leg:card:${card.card_id}`, source: 'leg', kind: 'card', status, needs_you: needs,
       title: card.title ?? card.task, who: (card.pipeline ?? []).flatMap((s) => s.chain ?? []).map((e) => e.adapter).slice(0, 3).join(', '),
       project: baseName(card.repo), detail: st.why, at: card.updated_at, created_at: card.created_at,
-      problems: st.changed ? ['Files changed after the check.'] : [],
+      problems: [st.changed ? 'Files changed after the check.' : null, unread ? 'Leg cannot read the files this approval covers, so approve it on the card itself.' : null].filter(Boolean),
       evidence: [
         { label: 'Card', value: card.card_id },
         st.state === 'verified' ? { label: 'Check', value: st.why, checked_by: 'Leg' } : null,
@@ -113,7 +116,7 @@ function cardEvent(card, st) {
         { label: 'Open card', href: `/#card=${encodeURIComponent(card.card_id)}` },
         card.pr_url && /^https:\/\//.test(card.pr_url) ? { label: 'Open pull request', href: card.pr_url, external: true } : null,
       ],
-      action: st.state === 'approval' ? approveAction(card) : null,
+      action: waits && !unread ? approveAction(card, tree) : null,
     }),
     project_id: safeProject(card.repo),
   }
@@ -137,11 +140,14 @@ function landingEvent(l) {
 export async function legEvents({ sessions, cards, landings, now }) {
   const recent = (c) => !['done', 'failed', 'killed'].includes(c.status) || now - (time(c.updated_at) ?? 0) < WINDOW_MS
   const shown = cards.filter(recent)
-  const standings = await eachLimited(shown, (c) => standing(c, { tree: recentTree }))
+  const rows = await eachLimited(shown, async (c) => {
+    const st = await standing(c, { tree: recentTree })
+    return cardEvent(c, st, st.state === 'approval' && c.worktree ? await recentTree(c.worktree) : null)
+  })
   return [
     ...sessions.flatMap((s) => sessionEvents(s, now)),
     ...conflictEvents(sessions, cards),
-    ...shown.map((c, i) => cardEvent(c, standings[i])),
+    ...rows,
     ...landings.filter((l) => now - (time(l.ts) ?? 0) < WINDOW_MS).map(landingEvent),
   ].filter(Boolean)
 }

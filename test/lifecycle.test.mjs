@@ -4,14 +4,14 @@
 // real work may show under its "Demo data" banner.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { runLifecycle } from '../scripts/demo-lifecycle.mjs'
 
 let demo
 const lines = []
 before(async () => { demo = await runLifecycle({ log: (s) => lines.push(s) }) }, { timeout: 120000 })
-after(async () => { await demo?.stop() })
+after(async () => { await demo?.stop(); if (demo) rmSync(demo.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) })
 
 const card = (id) => JSON.parse(readFileSync(join(demo.home, 'cards', id, 'card.json'), 'utf8'))
 

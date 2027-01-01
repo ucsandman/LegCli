@@ -6,7 +6,9 @@
 import { ADAPTER_CONTRACT, SourceError, revisionOf, time } from './contract.mjs'
 import { readHubConfig } from './config.mjs'
 import { humanAction } from '../orchestrator.mjs'
+import { contentHash } from '../fsx.mjs'
 import { readCard } from '../store.mjs'
+import { treeOf } from '../artifact.mjs'
 import { standing } from '../project.mjs'
 import leg, { cardRevision } from './adapters/leg.mjs'
 import dashclaw from './adapters/dashclaw.mjs'
@@ -31,10 +33,11 @@ export function dedupe(events) {
 }
 
 // A handoff waiting for approval and the DashClaw request that carries it are
-// one thing to decide. They become one row only when DashClaw's request names
-// exactly the envelope the handoff log recorded; an action id alone could have
-// been reused for something else, and then both rows stay and neither offers
-// the other's review link.
+// one thing to decide. When DashClaw names the envelope its request is for, the
+// two become one row only if that is exactly the envelope the handoff log
+// recorded; if it names another one, both rows stay and neither offers the
+// other's review link. When DashClaw names none, they are matched by action id
+// and the row says that is all it was matched by.
 export function joinApprovals(events, dash) {
   const byId = new Map(events.map((e) => [e.id, e]))
   const gone = new Set()
@@ -123,14 +126,18 @@ export function createHub({ adapters = ADAPTERS, config = readHubConfig, now = D
 export class StaleApproval extends Error {}
 
 // The inbox's only write: approve one of Leg's own cards, and only the exact
-// request that was on screen. Everything between the check and the transition
-// is synchronous, so nothing in this process can change the card in between.
+// request that was on screen: the card, and the files it would let through. The
+// write itself names the card that was checked, so a change another process
+// makes after the check is refused by the ledger and not written over.
 export async function approveCard(eventId, revision, actor) {
   const id = /^leg:card:(card-[a-z0-9._-]+)$/i.exec(String(eventId))?.[1]
   const card = id ? readCard(id) : null
   if (!card) throw new StaleApproval('Leg can only approve its own cards, and this is not one it has.')
   if ((await standing(card)).state !== 'approval') throw new StaleApproval('This card is no longer waiting for an approval. Nothing was approved.')
+  const tree = card.worktree ? await treeOf(card.worktree) : null
+  if (card.worktree && !tree) throw new StaleApproval('Leg cannot read the files this approval covers. Nothing was approved; approve it on the card itself.')
   const now = readCard(id)
-  if (!now || typeof revision !== 'string' || cardRevision(now) !== revision) throw new StaleApproval('This card changed after the page showed it. Nothing was approved; read it again first.')
-  return humanAction(id, 'approve', {}, actor)
+  const changed = (what) => new StaleApproval(`${what} changed after the page showed it. Nothing was approved; read it again first.`)
+  if (!now || now.worktree !== card.worktree || typeof revision !== 'string' || cardRevision(now, tree) !== revision) throw changed(tree ? 'This card or its files' : 'This card')
+  try { return humanAction(id, 'approve', {}, actor, { expect: contentHash(now) }) } catch (err) { throw err.code === 'CARD_CHANGED' ? changed('This card') : err }
 }

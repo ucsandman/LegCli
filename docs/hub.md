@@ -40,15 +40,15 @@ The status words are kept apart on purpose:
 | approved, not started | a person said yes; nothing has run |
 | running | a live process |
 | completed, not checked | the agent says so, and nothing contradicts it |
-| completed, checked by Leg | Leg ran the check after the agent stopped, it passed, and the files are still the ones it ran on |
+| completed, checked by Leg | Leg ran the check after the agent stopped, it passed, and the files are still the ones it ran on. For something that landed: it passed on that commit before it landed |
 | says done, evidence does not hold | a completion was recorded, and its own evidence disagrees: a red test, no commit, the wrong baseline, no approval |
 | two agents overlap | two live terminals share a checkout, or changed the same file |
 | failed, denied, expired, cancelled, lost | as the owning system recorded it |
 
 **What you can approve here.** Only Leg's own cards. The button says what it
-will start, and it is bound to the card as the page showed it: if anything
-about the card changed in between, the click is refused and nothing moves. A
-DashClaw approval always opens DashClaw, which checks who may approve.
+will start, and it is bound to the card and the files in its checkout as the
+page showed them: if either changed in between, the click is refused and nothing
+moves. A DashClaw approval always opens DashClaw, which checks who may approve.
 
 **An empty inbox says what it read**, including which DashClaw. A source that
 stopped answering is named, and its last rows stay with the time they were
@@ -75,8 +75,8 @@ step whose outside effect is unknown. Those are listed with the reason.
 ## Health
 
 Each connected system, where it is read from, how much of it was read, and
-when. For the Agnostic AI harness: version, clients out of step, the last
-doctor result, guard probes and the learning loop, each with its age. A result
+when. For the Agnostic AI harness: version, clients out of step, and the last
+doctor result, guard probes and learning run with when each happened. A result
 that looked at nothing is shown as no result.
 
 ## Connecting a system
@@ -103,7 +103,8 @@ leg hub disconnect <source>
 The choice is saved in `hub.json` under `LEG_HOME`. No key is stored: set
 `LEG_HUB_DASHCLAW_KEY` where you start the board. `DASHCLAW_URL` and
 `DASHCLAW_API_KEY` are deliberately ignored here, because a machine can carry
-several DashClaws and the wrong one looks like an empty inbox.
+several DashClaws and the wrong one looks like an empty inbox. The key is taken
+out of the environment of every agent and test command Leg starts.
 
 Reading DashClaw's pending list also lets DashClaw expire overdue requests, the
 same as opening its Approvals page does.
@@ -144,7 +145,8 @@ association or automatic start.
 | `GET /api/hub` | the sources and their health |
 | `POST`, `DELETE /api/hub/sources` `{id, path}` | connect or disconnect a folder |
 
-On a shared board all of them are the owner's alone.
+On a shared board all of them are the owner's alone, and a page on another site
+cannot call them.
 
 ### The adapter contract, version 1
 
@@ -161,12 +163,19 @@ event shape and the status words.
 - "Checked by Leg" means the repository's own test command passed in the
   agent's checkout. An agent that weakens the tests can still get a green.
   Files git ignores are not part of what was checked, and a suite that changes
-  files is never tied to a version.
+  files is never tied to a version. Nor is a checkout with uncommitted edits
+  inside a submodule. A change shows on the page within about half a minute.
+- The record itself is files in your user folder. An agent with a full shell can
+  write there, so "checked" protects against mistakes, not against an agent that
+  sets out to forge it.
 - Recovery from a project id is tested with a scripted process and fake
   agents. What a real model does with the same record has not been measured;
   see [arena-plan.md](arena-plan.md).
 - `network: true` on a chain entry is the only signal that a leg may have acted
-  outside the repository. A leg without it hands off as before.
+  outside the repository. A leg without it hands off as before. A leg with it
+  that fails or stalls waits for you, but one that reaches its usage limit or
+  stops early by itself still hands off, and the next agent may repeat a step
+  the first one already did.
 - A card's claim is tied to a process id. If the system reuses that id for
   another program, the card stays held until that program exits.
 - Claims, leases and duplicate receipts between agents are enforced and tested

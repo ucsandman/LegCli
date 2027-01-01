@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { readEvents as ledgerReadEvents } from './ledger.mjs'
+import { CARD_CHANGED_EXIT, readEvents as ledgerReadEvents } from './ledger.mjs'
 
 const SRC = dirname(fileURLToPath(import.meta.url))
 export const LEDGER = join(SRC, 'ledger.mjs')
@@ -79,7 +79,7 @@ export function ledgerLog({ actor = BATON_ACTOR, type, summary, body }) {
   ledger(args)
 }
 
-export function ledgerUpdate(id, { status, station, leg, sessionId, patch }) {
+export function ledgerUpdate(id, { status, station, leg, sessionId, patch, expect }) {
   const args = ['update', '--card', id]
   if (status) args.push('--status', status)
   if (station) args.push('--station', station)
@@ -87,7 +87,11 @@ export function ledgerUpdate(id, { status, station, leg, sessionId, patch }) {
   if (sessionId) args.push('--session-id', sessionId)
   if (patch && Object.keys(patch).length) args.push('--patch', JSON.stringify(patch))
   if (args.length === 3) return
-  ledger(args)
+  if (expect) args.push('--expect', expect)
+  try { ledger(args) } catch (err) {
+    if (err.status === CARD_CHANGED_EXIT) throw Object.assign(new Error(`card ${id} changed since it was read`), { code: 'CARD_CHANGED' })
+    throw err
+  }
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

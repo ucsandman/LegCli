@@ -34,7 +34,7 @@ const POLL_MS = Number(process.env.LEG_POLL_MS || process.env.BATON_POLL_MS || 2
 const WAITING = ['done', 'failed', 'killed', 'paused', 'waiting_human', 'needs_approval']
 // Patchable card keys the chain machine may change; everything else is a
 // named ledger flag.
-const PATCH_KEYS = ['pipeline', 'leases', 'land_attempts', 'bounce_reason', 'kill_requested', 'next_leg', 'handoff_outcome', 'resume_from_bundle', 'failure', 'pr_url']
+const PATCH_KEYS = ['pipeline', 'leases', 'land_attempts', 'bounce_reason', 'kill_requested', 'next_leg', 'handoff_outcome', 'resume_from_bundle', 'failure', 'pr_url', 'applied_run']
 
 const log = (msg) => {
   const quiet = (process.env.LEG_QUIET === '0' || process.env.BATON_QUIET === '0') ? false : (process.env.LEG_QUIET === '1' || process.env.BATON_QUIET === '1')
@@ -42,7 +42,9 @@ const log = (msg) => {
 }
 
 // Persist a chain transition: card fields via ledger update, events via append.
-export function apply(id, before, result, actor = BATON_ACTOR) {
+// `expect` (a contentHash of the card) makes the write conditional: if another
+// process wrote the card since, nothing is written and CARD_CHANGED is thrown.
+export function apply(id, before, result, actor = BATON_ACTOR, { expect = null } = {}) {
   const next = result.card
   const patch = {}
   for (const k of PATCH_KEYS) {
@@ -52,7 +54,7 @@ export function apply(id, before, result, actor = BATON_ACTOR) {
     status: next.status !== before.status ? next.status : undefined,
     station: next.station !== before.station ? next.station : undefined,
     leg: next.leg !== before.leg ? next.leg : undefined,
-    patch,
+    patch, expect,
   })
   for (const e of result.events) {
     ledgerAppend(id, { actor, type: e.type, summary: e.summary, body: e.body, station: next.station, leg: next.leg })
@@ -83,6 +85,17 @@ function latestRun(id) {
 export function unsettledRun(id) {
   const r = latestRun(id)
   return r && !r.settled_at ? r : null
+}
+
+// A finished run whose verdict never reached the card: Leg died after writing
+// the verdict down and before moving the card. The card names the run it last
+// took a verdict from (`applied_run`) in the same write that moves it, so this
+// is exact. That verdict is applied; running the leg again could repeat
+// whatever it did outside this machine.
+export function unappliedRun(id, card, adapter) {
+  const r = latestRun(id)
+  const v = r?.settled_at ? r.verdict : null
+  return v && card.applied_run !== r.run && v.station === card.station && v.leg === card.leg && r.adapter === adapter ? { ...r, ...v } : null
 }
 
 // A run nobody alive is driving: unsettled and its driver (the orchestrator
@@ -145,7 +158,10 @@ function patchRun(id, n, fields) {
   try { updateRun(id, n, (cur) => (cur ? { ...cur, ...fields } : null)) } catch {}
 }
 
-function settleRun(id, run) { patchRun(id, run?.run, { settled_at: new Date().toISOString() }) }
+function settleRun(id, run, card) {
+  const { outcome, handoff, signal, reason } = run
+  patchRun(id, run.run, { settled_at: new Date().toISOString(), verdict: { station: card.station, leg: card.leg, outcome, handoff, signal, reason } })
+}
 
 function pidAlive(pid) {
   if (!pid) return false
@@ -361,11 +377,14 @@ async function driveCard(id, card, actor) {
 }
 
 // Human actions from the CLI or the board. Returns the updated card.
-export function humanAction(id, action, payload = {}, actor = { type: 'human', id: 'local' }) {
+export function humanAction(id, action, payload = {}, actor = { type: 'human', id: 'local' }, opts = {}) {
   const card = readCard(id)
   if (!card) throw new Error(`card not found: ${id}`)
   const result = transition(card, action, payload)
-  const next = apply(id, card, result, actor)
+  // asking for the leg again outranks a verdict a crash kept from the card
+  const last = ['rerun', 'reassign'].includes(action) ? latestRun(id) : null
+  if (last?.settled_at) result.card.applied_run = last.run
+  const next = apply(id, card, result, actor, opts)
   // a person asking for the whole card again is the decision the PR record waits for
   if (action === 'rerun') clearPrAttempt(join(cardDir(id), 'land'))
   if (['kill', 'pause', 'reassign', 'handoff_now', 'take_over'].includes(action) && card.status === 'running') killActiveRun(id)
@@ -404,5 +423,5 @@ export function killActiveRun(id) {
 // Helpers handed to the station-kind modules (see src/stations/*.mjs).
 const OPS = {
   readCard, ledgerAppend, step, apply, transition, handoffOn, runLeg, waitForRun,
-  unsettledRun, settleRun, patchRun, pidAlive, log, resolveTestCommand, runTestCommand, stillDriving,
+  unsettledRun, unappliedRun, settleRun, ledgerUpdate, patchRun, pidAlive, log, resolveTestCommand, runTestCommand, stillDriving,
 }

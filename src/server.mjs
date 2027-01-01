@@ -1683,9 +1683,12 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
       // the hub (src/hub/): what needs a person across every connected system,
       // the projects, and the health of the sources. Reads, except approving
       // one of Leg's own cards, and naming a folder a source is read from.
+      // Reading them reaches other systems, and DashClaw expires overdue requests
+      // when asked, so a page on another site may not set it off.
+      if (/^\/api\/(inbox|projects|hub)(\/|$)/.test(path) && !['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'])) return send(res, 403, { error: 'cross-site request refused' })
       if (req.method === 'GET' && path === '/api/inbox') return send(res, 200, await hub.inbox({ force: url.searchParams.get('fresh') === '1' }))
       if (req.method === 'POST' && path === '/api/inbox/approve') {
-        const body = await readBody(req)
+        const body = (await readBody(req)) ?? {}
         try {
           const card = await approveCard(body.id, body.revision, actor)
           hub.forget('leg')
@@ -1698,7 +1701,7 @@ export function createBoardServer({ bind, port, token = process.env.LEG_TOKEN ||
       if (req.method === 'GET' && path === '/api/projects') return send(res, 200, await buildProjects())
       if (req.method === 'GET' && path === '/api/hub') return send(res, 200, await hub.health({ force: url.searchParams.get('fresh') === '1' }))
       if (path === '/api/hub/sources' && ['POST', 'DELETE'].includes(req.method)) {
-        const body = await readBody(req)
+        const body = (await readBody(req)) ?? {}
         // where the DashClaw key is sent is decided in a terminal, never by a page
         if (!PATH_SOURCES.includes(body.id)) return send(res, 400, { error: body.id === 'dashclaw' ? 'DashClaw is connected from a terminal: leg hub connect dashclaw <url>' : `source is one of ${PATH_SOURCES.join(', ')}` })
         try {

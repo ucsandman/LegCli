@@ -27,10 +27,10 @@ export function resolveCommand(cmd) {
 
 // A nested `node --test` inherits NODE_TEST_CONTEXT from a parent test runner
 // and then reports to that parent instead of exiting red; the repo's tests
-// must run as a plain process.
+// must run as a plain process. The board's DashClaw key is no test's business.
 function commandEnv() {
   const env = { ...process.env, MSYS_NO_PATHCONV: '1', CI: '1' }
-  for (const k of Object.keys(env)) if (k.startsWith('NODE_TEST')) delete env[k]
+  for (const k of Object.keys(env)) if (k.startsWith('NODE_TEST') || k === 'LEG_HUB_DASHCLAW_KEY') delete env[k]
   return env
 }
 

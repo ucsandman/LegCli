@@ -63,7 +63,7 @@
 <li><strong>Inbox.</strong> One list of what needs you across your terminals, cards and, once
 connected, DashClaw approvals and agent handoffs. Each thing appears once.
 &quot;Says done&quot;, &quot;completed&quot; and &quot;checked by Leg&quot; are three different words.
-Leg&#39;s own cards can be approved there, bound to exactly what was shown;
+Leg&#39;s own cards can be approved there, bound to exactly the card and files shown;
 a DashClaw approval opens DashClaw.</li>
 <li><strong>Projects and Health.</strong> Terminals, cards, worktrees and overlaps per
 checkout, and whether each connected system answers. Nothing is read until
@@ -77,6 +77,8 @@ out of checked.</li>
 <li><strong>Nothing with an unknown outside effect is repeated.</strong> A pull request cut off
 halfway, or a network step that failed, waits for you. Before this, a restart
 could open a second pull request.</li>
+<li><strong>A leg that finished just before a crash is not run again.</strong> Leg applies the
+verdict it had written down.</li>
 <li><strong>Two processes can no longer both take over a card whose driver died.</strong></li>
 <li>The digest no longer says a card &quot;is needs approval&quot;.</li>
 </ul>

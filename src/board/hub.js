@@ -195,7 +195,8 @@
   function renderProjects(d) {
     const live = d.projects.filter((p) => p.sessions.length)
     const terminals = live.reduce((n, p) => n + p.sessions.length, 0)
-    line.textContent = !d.projects.length ? 'No projects yet.' : terminals ? `${plural(terminals, 'terminal is', 'terminals are')} working in ${plural(live.length, 'project')}.` : 'No terminal is working.'
+    const onYou = live.reduce((n, p) => n + p.sessions.filter((s) => s.waiting && s.waiting.on_you).length, 0)
+    line.textContent = !d.projects.length ? 'No projects yet.' : terminals ? `${plural(terminals, 'terminal is', 'terminals are')} open in ${plural(live.length, 'project')}${onYou ? `, ${onYou} waiting on you` : ''}.` : 'No terminal is open.'
     sub.textContent = d.projects.length ? `Leg read ${plural(d.volume.terminals, 'terminal')}, ${plural(d.volume.cards, 'card')} and ${plural(d.volume.worktrees, 'worktree')} across ${plural(d.projects.length, 'project')}.` : 'Start an agent with leg claude in a repository and it shows up here.'
     return d.projects.map(project)
   }

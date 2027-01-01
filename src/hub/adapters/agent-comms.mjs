@@ -5,7 +5,7 @@
 // clients on every call, loading credentials Leg has no business near. Nothing
 // here writes. A log with a gap, or an entry or envelope version Leg does not
 // know, is reported as unreadable rather than guessed at.
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { SourceError, baseName, event, time } from '../contract.mjs'
 
@@ -124,7 +124,11 @@ export default {
     try { dirs = (await readdir(join(cfg.path, 'tasks'), { withFileTypes: true })).filter((d) => d.isDirectory() && TASK_RE.test(d.name)).map((d) => d.name) } catch { throw new SourceError('its tasks folder is gone') }
     const events = []
     let unreadable = 0
-    const tasks = dirs.slice(-MAX_TASKS)
+    let tasks = dirs
+    if (dirs.length > MAX_TASKS) {
+      const at = new Map(await Promise.all(dirs.map(async (d) => [d, await stat(join(cfg.path, 'tasks', d, 'handoff-log')).then((s) => s.mtimeMs, () => 0)])))
+      tasks = [...dirs].sort((a, b) => at.get(b) - at.get(a)).slice(0, MAX_TASKS)
+    }
     for (const task of tasks) {
       try {
         const e = handoffEvent(task, foldHandoff(await readLog(join(cfg.path, 'tasks', task, 'handoff-log'))), now)
@@ -137,7 +141,10 @@ export default {
     }
     return {
       events, complete: tasks.length === dirs.length, volume: { read: tasks.length, total: dirs.length },
-      note: unreadable ? `${unreadable} of ${tasks.length} handoffs could not be read.` : null,
+      note: [
+        unreadable ? `${unreadable} of ${tasks.length} handoffs could not be read.` : null,
+        tasks.length < dirs.length ? `Only the ${tasks.length} that changed last of ${dirs.length} handoffs were read; an older one may still be waiting.` : null,
+      ].filter(Boolean).join(' ') || null,
     }
   },
 }

@@ -17,6 +17,7 @@ export async function hubCommand(cmd, args, { out, die }) {
         out(`${s.label.padEnd(24)} ${WORD[s.state].padEnd(14)} ${s.where ?? ''}${s.volume ? `  read ${s.volume.read} of ${s.volume.total}` : ''}`.trimEnd())
         if (s.error ?? s.note) out(`${' '.repeat(25)}${s.error ?? s.note}`)
       }
+      out('\nRead from this terminal just now. A running board reads with the settings it was started with; its Health page shows those.')
       return 0
     }
     if (cmd === 'connect') {

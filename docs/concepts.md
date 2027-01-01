@@ -607,7 +607,8 @@ already happened:
   second one.
 - **A network step.** A leg with `network: true` that failed or stalled pauses
   the card instead of handing it to the next agent. Look at what it did
-  outside, then Resume or Kill.
+  outside, then Resume or Kill. If the leg had finished and Leg died before
+  moving the card, its recorded verdict is applied and no agent is started.
 
 `leg project show <id>` sorts a project's cards this way from the id alone, and
 `leg project resume <id>` starts only what is safe to start. See

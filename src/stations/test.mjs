@@ -15,8 +15,8 @@ export async function run({ id, card, station, worktree, actor, ops }) {
   const before = await treeOf(worktree)
   const t = await runTestCommand(cmd, worktree)
   // a suite that rewrites the files it is judging cannot be tied to one version
-  const tested = t.green && before && before === await treeOf(worktree) ? treeLine(before) : null
-  ledgerAppend(id, { type: 'status', station: station.name, leg: 0, summary: `test ${t.green ? 'green' : 'red'}: ${t.command}${t.timedOut ? ' (timed out)' : ''}`, body: [tested, t.tail].filter(Boolean).join('\n') })
+  const tested = t.green && before && before === await treeOf(worktree) ? before : null
+  ledgerAppend(id, { type: 'status', station: station.name, leg: 0, summary: `test ${t.green ? 'green' : 'red'}: ${t.command}${t.timedOut ? ' (timed out)' : ''}`, body: [t.green ? treeLine(tested) : null, t.tail].filter(Boolean).join('\n') })
   // the suite ran for a while: a human may have killed or paused the card
   // meanwhile, and a result applied to that stale status would undo them
   const fresh = readCard(id)

@@ -42,7 +42,7 @@ function run(args, { e = env2 } = {}) {
 }
 const show = async () => { const r = await run(['project', 'show', project, '--json']); assert.equal(r.code, 0, r.err); return JSON.parse(r.out) }
 const byId = (r) => Object.fromEntries(r.tasks.map((t) => [t.id, t]))
-const runsOf = (id) => { const d = join(home, 'cards', id, 'runs'); return existsSync(d) ? readdirSync(d).filter((n) => /^\d+$/.test(n)).map((n) => JSON.parse(readFileSync(join(d, n, 'run.json'), 'utf8'))) : [] }
+const runsOf = (id) => { const d = join(home, 'cards', id, 'runs'); return existsSync(d) ? readdirSync(d).filter((n) => /^\d+$/.test(n) && existsSync(join(d, n, 'run.json'))).map((n) => JSON.parse(readFileSync(join(d, n, 'run.json'), 'utf8'))) : [] }
 const kill = (pid) => { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
 async function until(check, what, ms = 180000) {
   const t0 = Date.now()

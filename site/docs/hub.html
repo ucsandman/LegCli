@@ -105,7 +105,7 @@ cards, pending DashClaw approvals, and handoffs between agents. Three groups:
 </tr>
 <tr>
 <td>completed, checked by Leg</td>
-<td>Leg ran the check after the agent stopped, it passed, and the files are still the ones it ran on</td>
+<td>Leg ran the check after the agent stopped, it passed, and the files are still the ones it ran on. For something that landed: it passed on that commit before it landed</td>
 </tr>
 <tr>
 <td>says done, evidence does not hold</td>
@@ -121,9 +121,9 @@ cards, pending DashClaw approvals, and handoffs between agents. Three groups:
 </tr>
 </tbody></table>
 <p><strong>What you can approve here.</strong> Only Leg&#39;s own cards. The button says what it
-will start, and it is bound to the card as the page showed it: if anything
-about the card changed in between, the click is refused and nothing moves. A
-DashClaw approval always opens DashClaw, which checks who may approve.</p>
+will start, and it is bound to the card and the files in its checkout as the
+page showed them: if either changed in between, the click is refused and nothing
+moves. A DashClaw approval always opens DashClaw, which checks who may approve.</p>
 <p><strong>An empty inbox says what it read</strong>, including which DashClaw. A source that
 stopped answering is named, and its last rows stay with the time they were
 true. Leg never shows a source it could not read as quiet.</p>
@@ -141,8 +141,8 @@ leg project resume my-app-1a2b3c4d    start what may be started, and nothing els
 step whose outside effect is unknown. Those are listed with the reason.</p>
 <h2 id="health"><a class="anchor" href="#health">Health</a></h2>
 <p>Each connected system, where it is read from, how much of it was read, and
-when. For the Agnostic AI harness: version, clients out of step, the last
-doctor result, guard probes and the learning loop, each with its age. A result
+when. For the Agnostic AI harness: version, clients out of step, and the last
+doctor result, guard probes and learning run with when each happened. A result
 that looked at nothing is shown as no result.</p>
 <h2 id="connecting-a-system"><a class="anchor" href="#connecting-a-system">Connecting a system</a></h2>
 <p>Nothing is read until you name it. Folders can be connected on the Health page
@@ -186,7 +186,8 @@ leg hub disconnect &lt;source&gt;
 <p>The choice is saved in <code>hub.json</code> under <code>LEG_HOME</code>. No key is stored: set
 <code>LEG_HUB_DASHCLAW_KEY</code> where you start the board. <code>DASHCLAW_URL</code> and
 <code>DASHCLAW_API_KEY</code> are deliberately ignored here, because a machine can carry
-several DashClaws and the wrong one looks like an empty inbox.</p>
+several DashClaws and the wrong one looks like an empty inbox. The key is taken
+out of the environment of every agent and test command Leg starts.</p>
 <p>Reading DashClaw&#39;s pending list also lets DashClaw expire overdue requests, the
 same as opening its Approvals page does.</p>
 <h2 id="the-desktop-window"><a class="anchor" href="#the-desktop-window">The desktop window</a></h2>
@@ -239,7 +240,8 @@ association or automatic start.</p>
 <td>connect or disconnect a folder</td>
 </tr>
 </tbody></table>
-<p>On a shared board all of them are the owner&#39;s alone.</p>
+<p>On a shared board all of them are the owner&#39;s alone, and a page on another site
+cannot call them.</p>
 <h3 id="the-adapter-contract-version-1"><a class="anchor" href="#the-adapter-contract-version-1">The adapter contract, version 1</a></h3>
 <p>An adapter is an object with <code>id</code>, <code>label</code>, <code>contract: 1</code>, <code>ttlMs</code>, <code>reads</code>,
 <code>capabilities</code>, <code>where(cfg)</code> and <code>read(cfg, {now})</code>. <code>read</code> returns
@@ -253,12 +255,19 @@ event shape and the status words.</p>
 <li>&quot;Checked by Leg&quot; means the repository&#39;s own test command passed in the
 agent&#39;s checkout. An agent that weakens the tests can still get a green.
 Files git ignores are not part of what was checked, and a suite that changes
-files is never tied to a version.</li>
+files is never tied to a version. Nor is a checkout with uncommitted edits
+inside a submodule. A change shows on the page within about half a minute.</li>
+<li>The record itself is files in your user folder. An agent with a full shell can
+write there, so &quot;checked&quot; protects against mistakes, not against an agent that
+sets out to forge it.</li>
 <li>Recovery from a project id is tested with a scripted process and fake
 agents. What a real model does with the same record has not been measured;
 see <a href="https://www.npmjs.com/package/@ucsandman/legcli">arena-plan.md</a>.</li>
 <li><code>network: true</code> on a chain entry is the only signal that a leg may have acted
-outside the repository. A leg without it hands off as before.</li>
+outside the repository. A leg without it hands off as before. A leg with it
+that fails or stalls waits for you, but one that reaches its usage limit or
+stops early by itself still hands off, and the next agent may repeat a step
+the first one already did.</li>
 <li>A card&#39;s claim is tied to a process id. If the system reuses that id for
 another program, the card stays held until that program exits.</li>
 <li>Claims, leases and duplicate receipts between agents are enforced and tested

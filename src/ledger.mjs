@@ -5,7 +5,7 @@
 // actor, the card id, the station and the leg, and lands in that actor's own
 // events-<actor-key>.jsonl. Importable: readEvents, parseActor, actorKey.
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync, unlinkSync, renameSync } from 'node:fs'
-import { writeJsonAtomic, withFileLock } from './fsx.mjs'
+import { contentHash, writeJsonAtomic, withFileLock } from './fsx.mjs'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -31,8 +31,12 @@ export const PATCHABLE = ['pipeline', 'leases', 'land_attempts', 'land_mode', 't
   // the branch that checkout is actually on: `leg/<card-id>` for one the card
   // cut, the TERMINAL's branch for one it adopted, which is not a name the
   // board can derive from the card id (redesign C.3's register)
-  'lineage', 'worktree_adopted', 'worktree_branch']
+  // the run whose verdict last moved this card (src/orchestrator.mjs unappliedRun)
+  'lineage', 'worktree_adopted', 'worktree_branch', 'applied_run']
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i
+
+// `update --expect <contentHash>` found another card than the caller read
+export const CARD_CHANGED_EXIT = 9
 
 export const ROOT = process.env.LEG_HOME || process.env.BATON_HOME || (existsSync(join(homedir(), '.leg')) ? join(homedir(), '.leg') : existsSync(join(homedir(), '.baton')) ? join(homedir(), '.baton') : join(homedir(), '.leg'))
 
@@ -349,10 +353,12 @@ async function main() {
     // human Kill is silently overwritten by a driver's status write.
     const card = withFileLock(join(dir, '.card.lock'), () => {
       const cur = readCard(dir)
+      if (args.expect && contentHash(cur) !== args.expect) return null
       Object.assign(cur, patch, { updated_at: now() })
       writeJsonAtomic(join(dir, 'card.json'), cur)
       return cur
-    })
+    }, { mustHold: Boolean(args.expect) })
+    if (!card) die(CARD_CHANGED_EXIT, `card ${id} changed since it was read; nothing was written`)
     writeActive()
     if (patch.status) await syncNotify('status', null, card)
   } else if (cmd === 'log') {

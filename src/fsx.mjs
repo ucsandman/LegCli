@@ -4,6 +4,7 @@
 // fails with EPERM/EBUSY for a moment. Retry briefly, then fall back to a
 // direct write rather than lose the record (the supervisor's final run.json
 // once went missing this way and the orchestrator read a stale 'running').
+import { createHash } from 'node:crypto'
 import { writeFileSync, renameSync, unlinkSync, existsSync, realpathSync, openSync, closeSync, statSync } from 'node:fs'
 import { resolve, dirname, basename, join } from 'node:path'
 
@@ -56,6 +57,10 @@ export function withFileLock(lockPath, fn, { retries = 60, waitMs = 20, staleMs 
   if (fd === null && mustHold) throw new Error(`could not take ${lockPath} within ${Math.round(retries * waitMs / 1000)} s; another Leg process holds it`)
   try { return fn() } finally { if (fd !== null) { try { closeSync(fd) } catch {} try { unlinkSync(lockPath) } catch {} } }
 }
+
+// One short name for exactly this content: two readers of the same file agree,
+// and any write in between makes a different one.
+export const contentHash = (obj) => createHash('sha256').update(JSON.stringify(obj)).digest('hex')
 
 export function writeJsonAtomic(file, obj) {
   const text = JSON.stringify(obj, null, 2) + '\n'
