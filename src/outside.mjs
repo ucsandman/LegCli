@@ -40,10 +40,12 @@ const TIDIES = /(?:^|[-_:./\\])(?:lint|format|fmt|spotless|prettier|eslint|style
 const HARMLESS = /^(?:test|lint|build|check|typecheck|types|format|fmt|dev|start|serve|watch|compile|clean|docs|coverage|all|install)(?:$|[-_:.])/i
 const spaced = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1-$2')
 const nameOf = (path) => basename(String(path).replace(/\\/g, '/'))
+const BUILDS = /^(?:assemble|bundle|build|compile|test|lint|package|check)(?:[-_:](?!(?:and|then|n)\b)\w+)*?[-_:]release(?:[-_:](?!(?:and|then|n)\b)\w+)*$/i
 function scriptKind(script) {
-  const name = spaced(script)
+  const builds = BUILDS.test(spaced(script))
+  const name = builds ? spaced(script).replace(/release/gi, '') : spaced(script)
   if (SENDS.test(name) || SCRIPT_SENDS.test(name) || (APPLIES.test(name) && !TIDIES.test(name))) return 'write'
-  return HARMLESS.test(script) || TIDIES.test(name) ? 'local' : 'unknown'
+  return builds || HARMLESS.test(script) || TIDIES.test(name) ? 'local' : 'unknown'
 }
 const fileKind = (path) => (SENDS.test(spaced(nameOf(path))) ? 'write' : 'unknown')
 
@@ -53,12 +55,12 @@ const ACT = /^(?:abort|accept|activate|add|approve|archive|assign|attach|authori
 const ACT_FIRST = new RegExp(ACT.source.replace(/\$$/, '(?:$|-)'), 'i')
 const ACT_OR_THING = /^(?:block|book|call|charge|comment|follow|issue|label|like|link|lock|log|message|open|order|patch|post|record|refund|release|request|run|schedule|share|sign|store|tag|type|vote)$/i
 const READ_WORD = /^(?:get|list|search|read|fetch|find|query|describe|show|view|lookup|count|check|status|inspect|guide|preview|browse|recent|retrieve|think|thinking|sequentialthinking)$/i
-const ACTING_TEXT = /(?:^|[;("])\s*(?:insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|replace|call|do|exec|execute)\b|\bmutation\b|\b(?:delete\s+from|(?:insert|merge)\s+into|update\s[^;]*?\bset|(?:drop|alter|create|truncate)\s+(?:table|index|view|schema|database|role|user|function|trigger|type|sequence|extension))\b|\b(?:nextval|setval|pg_terminate_backend|pg_cancel_backend)\s*\(/i
+const ACTING_TEXT = /(?:^|[;("])\s*(?:insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|replace|call|do|exec|execute|refresh|vacuum|copy|reindex|cluster|notify)\b|\bmutation\b|\b(?:delete\s+from|(?:insert|merge)\s+into|update\s[^;]*?\bset|select\b[^;]*?\binto|(?:drop|alter|create|truncate)\s+(?:table|index|view|schema|database|role|user|function|trigger|type|sequence|extension))\b|\b(?:nextval|setval|pg_terminate_backend|pg_cancel_backend)\s*\(/i
 const acts = (text) => ACTING_TEXT.test(text) || ACTING_TEXT.test(text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' '))
 // Does a name somebody else chose say that it reads, and nothing else? A query
 // reads only when the text it was given does; null is a text Leg cannot see.
 function readsByName(name, texts = null) {
-  if (/^resolve[-_](?:\w+[-_])*ids?$/i.test(name)) return true
+  if (/^resolve[-_](?:\w+[-_])*ids?$|^browser_(?:snapshot|take_screenshot|console_messages|network_requests|wait_for)$/i.test(name)) return true
   const words = spaced(name).split(/[^A-Za-z]+/).filter(Boolean)
   const at = words.findIndex((w) => READ_WORD.test(w))
   if (at < 0 || words.some((w) => ACT.test(w) || /^(?:and|or|then|out)$/i.test(w))) return false
@@ -70,7 +72,7 @@ function readsByName(name, texts = null) {
 // what it was asked to do, when it says so beside its name
 const asksToRead = (input) => Object.entries(input ?? {}).every(([k, v]) => {
   if (/^(?:body|data|payload|form|form_?data)$/i.test(k) && Object.keys(input).some((x) => /^ur[il]$/i.test(x))) return v === null || v === undefined || v === ''
-  if (!/^(?:(?:http_?)?method|verb|action|operation)$/i.test(k)) return true
+  if (!/^(?:(?:http_?)?method|verb|action|operation)$/i.test(k)) return !v || typeof v !== 'object' || asksToRead(v)
   const [first, ...rest] = spaced(v).split(/[^A-Za-z]+/).filter(Boolean)
   return /^(?:head|options)$/i.test(first ?? '') || (READ_WORD.test(first ?? '') && !rest.some((w) => ACT.test(w)))
 })
@@ -91,7 +93,13 @@ const GIT_LOCAL = new Set(`add am apply archive bisect blame branch bundle cat-f
 const REMOTE_CLI = new Set(`vercel netlify wrangler fly flyctl heroku railway render firebase supabase neon neonctl stripe kubectl oc helm terraform tofu terragrunt pulumi ansible
   ansible-playbook aws gcloud gsutil bq az doctl linode-cli hcloud twilio slack sentry-cli eas expo surge gh glab hub jira linear shopify serverless sls sst cdk amplify cf copilot`.split(/\s+/))
 const GROUP_FIRST = new Set(['aws', 'gcloud', 'az', 'doctl'])
-const READ_FIRST = /^(?:get|list|ls|describe|show|view|status|logs?|plan|diff|validate|versions?|whoami|help|inspect|search|info|top|explain|cluster-info|api-resources|ps|history|outputs?|preview|checks?|pull|template|fmt|init|tail|head|cat|stat|du|lint|build|dev|watch|download|verify|completion|scan|wait|listen|synth)$/i
+const READ_FIRST = /^(?:get|list|ls|describe|show|view|status|logs?|plan|diff|validate|versions?|whoami|help|inspect|search|info|top|explain|cluster-info|api-resources|ps|history|outputs?|preview|checks?|pull|template|fmt|init|tail|head|cat|stat|du|lint|build|dev|watch|download|verify|completion|scan|wait|listen|synth|port-forward|proxy)$/i
+const AWS_READ = /^(?:scan|query|filter-[\w-]+|wait|presign|select-object-content)$/
+// a copy from a bucket to this machine
+const copiesDown = ([verb, from, to]) => /^(?:cp|sync|rsync)$/.test(verb ?? '') && /^(?:s3|gs):/.test(from ?? '') && Boolean(to) && !/^(?:s3|gs):/.test(to)
+// the part of a remote tool that only sets up this machine
+const SETS_UP = { gcloud: /^config$/, aws: /^configure$/, kubectl: /^config$/, oc: /^config$/, helm: /^repo$/, supabase: /^(?:start|stop|gen)$/, firebase: /^emulators:/, wrangler: /^types$/ }
+const ALIAS = { 'netlify-cli': 'netlify', 'firebase-tools': 'firebase', 'aws-cdk': 'cdk', 'eas-cli': 'eas' }
 const READ_NEXT = /^(?:current-[\w-]+|get|list|ls|describe|show|view|status|logs?|history|versions?|info|tail|pull|diff|inspect|search|(?:get|list|describe|head|batch-get|search|lookup|read|fetch|find)-[\w-]+|[\w-]+-list)$/i
 const WORKS_THERE = new Set(['eas', 'sst', 'railway']) // their build, dev and init run on the other side
 const HUB_READ = /^(?:view|list|ls|status|diff|checks|checkout|download|watch|verify|clone|get|[\w-]+-list)$/i
@@ -153,7 +161,7 @@ function codeKind(code) {
 // it runs too. A command that is fed by a pipe remembers the one before it. In
 // PowerShell a backslash is only a letter, and the backtick is what escapes; there
 // a line that begins with a text or a variable is a value, unless & calls it.
-// `own` are the functions the line defines itself.
+// `own` are the functions the line defines itself, `calls` the methods a command calls.
 function parse(src, powershell) {
   const cmds = []
   const inner = []
@@ -221,6 +229,7 @@ function parse(src, powershell) {
     else if (c === '&' && (src[i - 1] === '>' || n === '>')) add(c)
     else if (c === '|' && n !== '|' && src[i - 1] !== '|') endCmd(true)
     else if (';&|\n()'.includes(c)) {
+      if (c === '(' && w !== null && powershell) words.calls = [...(words.calls ?? []), w]
       if (c === '(' && w !== null && !words.length && /^\(\s*\)/.test(src.slice(i, i + 20))) own.push(w)
       endCmd()
       if (c === '&' && powershell) called = true
@@ -257,6 +266,7 @@ function tell(words) {
   const keys = DATABASES.has(words[0]) || words[0] === 'sshpass'
   // behind a word for settings come the setting's name and then its value
   const settings = words.slice(0, 4).findIndex((w, i) => i && !w.startsWith('-') && SETTINGS.test(w))
+  const script = words.findIndex((w) => /\.(?:sh|bash|ps1|[cm]?[jt]s|py|rb|pl|php|bat|cmd)$/i.test(w))
   const named = words.findIndex((w, i) => settings > 0 && i > settings && /^[A-Z][A-Z0-9_]*$/.test(w) && !PLAIN_VALUE.test(w))
   const shown = words.slice(0, 6).map((w, i) => {
     const flag = words[i - 1]
@@ -265,6 +275,7 @@ function tell(words) {
     if (w.startsWith('--')) return w.includes('=') ? `${w.split('=')[0]}=…` : w
     if (w.startsWith('-')) return /^-(?:X[A-Z]+|[A-Za-z]|Method|Uri|Body|Headers|FilePath|File|ArgumentList|Command)$/.test(w) || (!keys && /^-[A-Za-z]{2,4}$/.test(w)) ? w : `${w.slice(0, 2)}…`
     if (flag.startsWith('-') && flag !== '--' && !flag.includes('=') && !PLAIN_FLAG.test(flag) && !PLAIN_VALUE.test(w)) return '…'
+    if (script >= 0 && i > script && !PLAIN_VALUE.test(w)) return '…'
     if (settings > 0 && i > settings && i !== named && !PLAIN_VALUE.test(w) && !(i === settings + 1 && SETTING_VERB.test(w))) return '…'
     if (/:[^/\\]*@/.test(w) || !/^[\w@./:\\+$%-]+$/.test(w) || /^(?=.*\d)(?=.*[A-Za-z])[\w+/-]{20,}$/.test(w)) return '…'
     if (WEB.has(words[0]) && w.includes('/')) return `${w.split('/')[0]}/…`
@@ -278,8 +289,10 @@ const flagValue = (args, ...names) => { for (let i = 0; i < args.length; i++) fo
 const plain = (args) => args.filter((a) => !a.startsWith('-'))
 const NO_VALUE = /^(?:--|-[Avyqid]|--(?:debug|verbose|quiet|yes|force|json|prod|production|all|all-namespaces|no-[\w-]+|dry-run|watch|follow|draft|web|silent|non-interactive))$/
 const isValue = (args, i) => i > 0 && !args[i].startsWith('-') && args[i - 1].startsWith('-') && !args[i - 1].includes('=') && !NO_VALUE.test(args[i - 1])
-const asksHelp = (args) => args.some((a) => ['--help', '-h', '--version'].includes(a)) || args[0] === 'help'
-const onlyTries = (args) => args.some((a) => /^--dry-?run(?:=(?:client|server|true))?$/.test(a))
+// -h is also a host and --version also picks one, and what follows -- is for another program
+const ownArgs = (args) => (args.includes('--') ? args.slice(0, args.indexOf('--')) : args)
+const asksHelp = (all) => { const args = ownArgs(all); return args.includes('--help') || args.at(-1) === '-h' || ['help', '--version'].includes(args[0]) }
+const onlyTries = (args) => ownArgs(args).some((a) => /^--dry-?run(?:=(?:client|server|true))?$/.test(a))
 
 const gitWords = (args) => { let i = 0; while (i < args.length && args[i].startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1; return args.slice(i) }
 function gitKind(args) {
@@ -307,12 +320,26 @@ function gitStarts(args) {
 }
 
 const CURL_VALUE = /^(?:-[a-zA-Z]*[odHuAbcemTFwKxrEQYX]|--(?:output|header|data(?:-\w+)*|json|form(?:-\w+)?|user|user-agent|cookie|cookie-jar|referer|max-time|connect-timeout|retry(?:-\w+)*|write-out|upload-file|request|cacert|cert|key|proxy|resolve|limit-rate|url-query|post-data|post-file|body-data|output-document))$/
+// -sX POST, -XPOST and -sSfd @file: the letters of curl's short flags, up to the one that takes a value
+const CURL_TAKES = new Set('odHuUAbcemTFwKxrEQYXCDPtyz')
+function curlShorts(args) {
+  const out = new Map()
+  for (let i = 0; i < args.length; i++) {
+    if (!/^-[^-]/.test(args[i])) { if (CURL_VALUE.test(args[i])) i++; continue }
+    const letters = args[i].slice(1)
+    const at = [...letters].findIndex((c) => CURL_TAKES.has(c))
+    for (const c of at < 0 ? letters : letters.slice(0, at)) out.set(c, '')
+    if (at >= 0) out.set(letters[at], letters.slice(at + 1) || (args[++i] ?? ''))
+  }
+  return out
+}
 function webKind(prog, args) {
   const curl = ['curl', 'wget'].includes(prog)
+  const short = prog === 'curl' ? curlShorts(args) : new Map()
   const named = args.findIndex((a) => /^-(?:me|cu)[a-z]*(?::|$)/i.test(a)) // -Method, or as much of it as PowerShell needs
   const method = named >= 0 ? args[named].split(':')[1] || args[named + 1] || 'unknown'
-    : curl ? flagValue(args, '-X', '--request', '--method') ?? args.map((a) => /^-[a-zA-Z]*X(.+)$/.exec(a)?.[1]).find(Boolean) ?? null : null
-  const sends = curl && !args.includes('-G') && !args.includes('--get') && args.some((a) => /^--(?:data|json|form|upload-file|post-|body-)/.test(a) || (prog === 'curl' && /^-[a-zA-Z]*[dFT]/.test(a)))
+    : curl ? flagValue(args, '--request', '--method') ?? short.get('X') ?? null : null
+  const sends = curl && !short.has('G') && !args.includes('--get') && (['d', 'F', 'T'].some((c) => short.has(c)) || args.some((a) => /^--(?:data|json|form|upload-file|post-|body-)/.test(a)))
   const places = args.filter((a, i) => !a.startsWith('-') && !(i && CURL_VALUE.test(args[i - 1])))
   const here = curl ? places.length > 0 && places.every((a) => LOCAL_HOST.test(a)) : onlyLocal(args)
   if (here || (asksHelp(args) && !args.some(isUrl))) return 'local'
@@ -337,7 +364,7 @@ function hubKind(args) { // gh, glab
 }
 
 function packageKind(prog, given) { // npm, pnpm, yarn, bun
-  const args = given.filter((_, i) => !['-w', '--workspace', '-F', '--filter', '--prefix', '-C', '--dir', '--cwd'].includes(given[i - 1]))
+  const args = given.filter((_, i) => !['-w', '--workspace', '-F', '--filter', '--prefix', '-C', '--dir', '--cwd', '--registry', '--tag', '--otp', '--access', '--loglevel', '--userconfig', '--cache'].includes(given[i - 1]))
   const [sub, next] = plain(args)
   if (prog === 'yarn' && ['workspace', 'npm'].includes(sub)) return packageKind(sub === 'npm' ? 'npm' : prog, plain(args).slice(sub === 'npm' ? 1 : 2))
   if (!sub) return prog === 'bun' ? 'local' : 'read'
@@ -376,8 +403,10 @@ function dockerKind(args, elsewhere) {
     i += /^(?:-H|--host|-c|--context|--config|-l|--log-level)$/.test(args[i]) ? 2 : 1
   }
   const pos = plain(args.slice(i))
+  const composed = pos[0] === 'compose' ? args.slice(i).filter((a, k, all) => !a.startsWith('-') && !isValue(all, k)) : []
   if (there) return /^(?:ps|images|logs|inspect|info|version|stats|top|events|history|search|diff)$/.test(pos[0] ?? 'info') ? 'read' : 'write'
-  if (pos[0] === 'push' || pos[1] === 'push' || args.includes('--push')) return 'write'
+  if (pos[0] === 'push' || pos[1] === 'push' || composed[1] === 'push' || args.includes('--push') || args.some((a) => /(?:^|[=,])(?:type=registry|push=true)(?:,|$)/.test(a))) return 'write'
+  if (pos[0] === 'buildx' && pos[1] === 'imagetools' && pos[2] === 'create') return 'write'
   return /^(?:run|exec|compose|start|stack|service)$/.test(pos[0] ?? '') ? 'unknown' : /^(?:pull|search|login)$/.test(pos[0] ?? '') ? 'read' : 'local'
 }
 
@@ -387,13 +416,18 @@ const cliKind = (prog, args) => {
   if (args.some((a, i) => isValue(args, i) && ACT.test(a))) return 'write'
   const pos = args.filter((a, i) => !a.startsWith('-') && !isValue(args, i)).map((a) => (/^[\w-]+(?::[\w-]+)+$/.test(a) ? a.split(':').pop() : a))
   if (!pos.length) return prog === 'vercel' ? 'write' : 'read'
+  if (copiesDown(prog === 'aws' ? pos.slice(1) : pos) || SETS_UP[prog]?.test(plain(args)[0] ?? '') || SETS_UP[prog]?.test(pos[0])) return 'read'
   if (GROUP_FIRST.has(prog)) {
+    const reads = (p) => READ_NEXT.test(p) || (prog === 'aws' ? AWS_READ.test(p) : p === 'read')
     const verbs = pos.slice(1, prog === 'aws' ? 2 : 5)
-    return (pos.length === 1 ? READ_FIRST.test(pos[0]) : verbs.some((p) => READ_NEXT.test(p)) && !verbs.some((p) => ACT.test(p))) ? 'read' : 'write'
+    return (pos.length === 1 ? READ_FIRST.test(pos[0]) : verbs.some(reads) && !verbs.some((p) => ACT.test(p))) ? 'read' : 'write'
   }
   if (READ_FIRST.test(pos[0])) return WORKS_THERE.has(prog) && /^(?:build|dev|init)$/i.test(pos[0]) ? 'write' : 'read'
   return !ACT_FIRST.test(pos[0]) && READ_NEXT.test(pos[1] ?? '') ? 'read' : 'write'
 }
+
+// a method that sends, whatever object it is called on
+const SENDING_METHOD = /^(?:send(?!keys)|upload|post|put|patch|publish|delete\w*async|executenonquery)/i
 
 // One simple command → [{ kind, what }], more than one when it starts others.
 function one(raw, ctx) {
@@ -402,6 +436,8 @@ function one(raw, ctx) {
   const bare = (w) => nameOf(w).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '')
   let isValue = raw.isValue
   let wrapped = false
+  const method = (raw.calls ?? []).map((w) => /\$[\w:]+(?:\.\w+)*\.(\w+)$/.exec(w)?.[1]).find((m) => SENDING_METHOD.test(m ?? ''))
+  if (method) return [{ kind: 'write', what: `$….${method}(…)` }]
   const stdin = []
   let input = null
   let words = []
@@ -426,6 +462,7 @@ function one(raw, ctx) {
       isValue = false
       continue
     }
+    if (w === 'command' && /^-[vV]/.test(second ?? '')) return [] // only asks where it is
     const wrap = WRAPPERS[w.toLowerCase()]
     if (!wrap || words.length === 1) break
     let i = 1
@@ -436,7 +473,8 @@ function one(raw, ctx) {
     wrapped = true
   }
   const [program, ...args] = words
-  const prog = bare(program)
+  const named = bare(program).replace(/(.)@[\w.^~-]+$/, '$1') // wrangler@latest
+  const prog = ALIAS[named] ?? named
   const is = (kind) => [{ kind, what: tell([prog, ...args]) }]
   const nested = (text, as = shell) => judgeAll(String(text), { ...ctx, shell: as, depth: ctx.depth + 1 })
   const codeRuns = (code) => worst([{ kind: codeKind(code) }, ...startedIn(code).flatMap((c) => nested(c, 'bash')).filter((r) => r.kind === 'write')]).kind
@@ -450,7 +488,7 @@ function one(raw, ctx) {
   const spoken = /^(?:echo|printf|write-output)$/.test(bare(feeder)) ? fed.filter((a) => !/^-[neE]+$/.test(a)).join(' ') : null
   const piped = /^(?:cat|type|get-content|gc)$/.test(bare(feeder)) ? plain(fed)[0] : input
 
-  if (isValue || (/^[\d.]+$/.test(program) && (powershell || !args.length))) return []
+  if (isValue || (powershell && /^\.[A-Za-z]\w*$/.test(program)) || (/^[\d.]+$/.test(program) && (powershell || !args.length))) return []
   // a program whose name is in a variable: what the line put there, or what the name says
   const variable = /^\$(?:env:)?\{?(\w+)\}?$/i.exec(program)?.[1]
   if (variable && ctx.vars.has(variable)) return nested(`${ctx.vars.get(variable)} ${given(args)}`)
@@ -464,7 +502,7 @@ function one(raw, ctx) {
     const as = windows ? 'powershell' : 'bash'
     if (windows && args.some((a) => /^-(?:e|ec|enc\w*)$/i.test(a))) return is('write') // encoded, so nobody can read it
     const at = args.findIndex((a) => (prog === 'cmd' ? /^\/[ck]$/i : /^-(?:[a-z]*c|command)$/i).test(a))
-    if (at >= 0 && args[at + 1] !== undefined) return nested(windows ? args.slice(at + 1).join(' ') : args[at + 1], as)
+    if (at >= 0 && args[at + 1] !== undefined) return nested(windows ? args.slice(at + 1).join(' ').replace(/^\s*"([^"]*)"/, prog === 'cmd' ? '$1' : '$&') : args[at + 1], as)
     if (stdin.length) return stdin.flatMap((s) => nested(s, as))
     const file = plain(args)[0] ?? piped
     if (!file && spoken) return [...is('unknown'), ...nested(spoken, as)]
@@ -483,7 +521,8 @@ function one(raw, ctx) {
     if (stdin.length) return is(worst(stdin.map((s) => ({ kind: codeRuns(s) }))).kind)
     if (spoken && !plain(args).length) return is(codeRuns(spoken))
     const mod = flagValue(args, '-m')
-    if (mod) return is(/^(?:pytest|unittest|venv|compileall|json\.tool|black|ruff|mypy|build|doctest|timeit)$/.test(mod) ? 'local' : mod === 'pip' ? 'read' : mod === 'twine' ? 'write' : 'unknown')
+    if (mod === 'twine') return one(['twine', ...args.slice(args.indexOf(mod) + 1)], ctx)
+    if (mod) return is(/^(?:pytest|unittest|venv|compileall|json\.tool|black|ruff|mypy|build|doctest|timeit)$/.test(mod) ? 'local' : mod === 'pip' ? 'read' : 'unknown')
     if (prog === 'bun') return is(packageKind(prog, args))
     const file = plain(args).find((a) => a !== 'run') ?? piped
     return is(file ? fileKind(file) : 'unknown')
@@ -499,15 +538,16 @@ function one(raw, ctx) {
   const db = { stdin: spoken ? [...stdin, spoken] : stdin, unseen: Boolean(input || (raw.from && !spoken)), elsewhere }
   if (DATABASES.has(prog)) return is(databaseKind(prog, args, db))
   if (/^(?:pg_dump|pg_restore|mysqldump|mongodump)$/.test(prog)) return is(prog === 'pg_restore' ? databaseKind(prog, args, db) : 'read')
-  if (/^(?:prisma|drizzle-kit|knex|alembic|flyway|liquibase|sequelize|typeorm|dbmate|goose)$/.test(prog)) return is(/^(?:generate|format|validate|studio|check|status|history|current|info|introspect|new|create|make)$/.test(plain(args)[0] ?? '') ? 'local' : 'write')
-  if (prog === 'docker' || prog === 'podman') {
-    const kind = dockerKind(args, elsewhere)
+  if (/^(?:prisma|drizzle-kit|knex|alembic|flyway|liquibase|sequelize|typeorm|dbmate|goose)$/.test(prog)) return is(/^(?:generate|format|validate|studio|check|status|history|current|info|introspect|new|create|make|revision|heads|branches|migrate:(?:make|status|list)|migration:(?:create|generate|show))$/.test(plain(args)[0] ?? '') ? 'local' : 'write')
+  if (['docker', 'podman', 'docker-compose'].includes(prog)) {
+    const kind = dockerKind(prog === 'docker-compose' ? ['compose', ...args] : args, elsewhere)
     return kind === 'unknown' ? [...is(kind), ...starts(args)] : is(kind)
   }
   if (prog === 'scp' || prog === 'rsync') return is(args.some((a) => /^(?:[^/\\:]{2,}:|rsync:)/.test(a) && !a.startsWith('-')) ? 'write' : 'local')
-  if (MAILERS.has(prog)) return is(args.includes('-V') ? 'local' : 'write')
+  if (MAILERS.has(prog)) return is(args.includes('-V') || (/^n(?:c|cat|etcat)$/.test(prog) && args.some((a) => /^-[a-y]*z/.test(a))) ? 'local' : 'write')
   if (prog === 'declick') { const pos = plain(args); return is(pos[0] === 'run' ? (READ_NEXT.test(pos[2] ?? '') || readsByName(pos[2] ?? '', args) ? 'read' : 'write') : /^(?:list|describe|web|help)$/.test(pos[0] ?? 'help') || pos[1] === 'tree' ? 'read' : 'write') }
-  if (['make', 'just', 'task', 'rake', 'gradle', 'gradlew', 'mvn', 'mvnw', 'ant'].includes(prog)) return is(worst([...plain(args).filter((a) => !a.includes('=')), ...(plain(args).length ? [] : ['all'])].map((a) => ({ kind: scriptKind(a) }))).kind)
+  if (['make', 'just', 'task', 'rake', 'gradle', 'gradlew', 'mvn', 'mvnw', 'ant'].includes(prog)) return is(worst([...plain(args).filter((a) => !a.includes('=')), ...(plain(args).length ? [] : ['all'])].map((a) => ({ kind: scriptKind(/^gradlew?$/.test(prog) ? a.split(':').pop() : a) }))).kind)
+  if (prog === 'dotnet' && plain(args)[0] === 'publish') return is(args.some((a) => /PublishProfile|PublishContainer|ContainerRegistry|WebPublishMethod/i.test(a)) ? 'write' : 'local')
   if (['cargo', 'go', 'dotnet', 'poetry', 'uv', 'pip', 'pip3', 'pipx', 'gem', 'bundle', 'composer', 'twine', 'hatch', 'flit', 'rustup', 'brew', 'apt', 'apt-get', 'winget', 'choco', 'scoop', 'corepack', 'nvm'].includes(prog)) {
     const pos = plain(args)
     if (pos.slice(0, 2).some((p) => /^(?:publish|push|upload|yank|owner)$/.test(p)) && !onlyTries(args)) return is('write')
@@ -515,7 +555,7 @@ function one(raw, ctx) {
   }
   if (REMOTE_CLI.has(prog)) return is(cliKind(prog, args))
   if (LOCAL.has(prog) || /^get-[a-z]+$/.test(prog)) return is('local')
-  if (prog === 'start-process' || prog === 'start') return [...is('unknown'), ...starts(args.flatMap((a) => a.split(',')))]
+  if (prog === 'start-process' || prog === 'start') return [...is('unknown'), ...starts(args.flatMap((a) => a.split(/[,\s]+/)).filter((a) => a && !/^-(?:file|arg|wait|nonew|pass|work|window|verb)/i.test(a)))]
   // a file of the project's own, a program nobody listed, or one whose name is in a variable
   const sends = plain(args).slice(0, 3).some((a) => /^(?:deploy|publish|release|migrate|rollback|promote|provision|send|upload)$/i.test(a) || (program.startsWith('$') && ACT.test(a)))
   return [...is(sends ? 'write' : fileKind(program)), ...starts(args)]

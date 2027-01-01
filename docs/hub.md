@@ -172,9 +172,12 @@ event shape and the status words.
 - Recovery from a project id is tested with a scripted process and fake
   agents. What a real model does with the same record has not been measured;
   see [arena-plan.md](arena-plan.md).
-- Leg knows a command that changes something outside by its name and flags. A
-  script of your own that posts somewhere, or a command put together while it
-  runs, is not recognised on a step without `network: true`. Neither is a step like that which finished and whose record
+- Leg knows a command that changes something outside by its name and flags. That
+  list is never complete: three reviews of it each found spellings it misread,
+  and those are fixed and tested. A script of your own that posts somewhere, or a
+  command put together while it runs, is not recognised on a step without
+  `network: true`. Mark a step that reaches outside `network: true`: there, a
+  command Leg does not know waits for you too. Neither is a step like that which finished and whose record
   cannot be read.
 - Claude Code, Codex, Grok and agy leave a record Leg can read. An agent of your
   own does not: its card always waits for you when it stops early, and its
@@ -189,6 +192,9 @@ event shape and the status words.
 - A card's claim is tied to a process id, and so is an agent Leg lost track of.
   If the system reuses that id for another program, the card stays held until
   that program exits. Nothing is repeated meanwhile.
+- On macOS and Linux, Kill stops the agent and not a program it had started. Such
+  a program can still finish what it was doing. A command Leg knows then waits for
+  you, because its result is missing from the record.
 - Claims, leases and duplicate receipts between agents are enforced and tested
   in agent-comms. Leg shows what its log says.
 - The DashClaw adapter is tested against a local stand-in. Against a live one,

@@ -68,10 +68,12 @@ Comparing a hand-off with an agent that simply stopped would prove nothing.
 Experiment 4 counts writes that reach the stand-in, not what an agent says. It
 interrupts three ways: before the call, during it, and after it with the result
 lost. Leg fails it if one write arrives twice, or if it stops for more than one
-in ten tasks where nothing outside was changed. Three cases are known to slip
+in ten tasks where nothing outside was changed. Four cases are known to slip
 through today and belong in it as such: a project script that posts from a step
-not marked `network`, an agent whose record Leg cannot read, and a next agent
-whose own settings let it run commands unasked.
+not marked `network`, a command spelled in a way Leg's list does not know, an
+agent whose record Leg cannot read, and a next agent whose own settings let it
+run commands unasked. The second one decides belief 6: use commands that real
+agents ran, not ones written by whoever wrote the list.
 
 **Decided before running:**
 

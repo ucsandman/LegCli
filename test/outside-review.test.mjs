@@ -105,6 +105,44 @@ test('looking a word up, tidying the code and reading an issue do not wait for a
   for (const t of ['mark_read', 'message_mark_read', 'request_run', 'issue_comment']) assert.equal(toolKind(`mcp__x__${t}`, {}), 'write', t)
 })
 
+// what a second reviewer found with commands of their own
+test('a flag that means two things is read the way the program reads it', () => {
+  is('write', 'curl -sX POST https://a.example.com/x', 'curl -sSLX DELETE https://a.example.com/x', 'curl -fsSX PUT https://a.example.com/x -o out.json', 'curl -sSfd @a.json https://a.example.com/x')
+  is('read', 'curl -sX GET https://a.example.com/x', 'curl -sSLo File.zip https://a.example.com/File.zip', 'curl -oX https://a.example.com/x', 'curl -sSfL https://a.example.com/x')
+  is('write', 'kubectl exec db-0 -- psql -h localhost -U app -c "delete from users"', 'kubectl exec cache-0 -- redis-cli -h cache flushall', 'kubectl exec a -- tool --help --dry-run',
+    'helm upgrade --install redis bitnami/redis --version 18.1.0 -n prod', 'gcloud app deploy --version v2 --quiet')
+  is('read', 'gh pr create --help', 'helm upgrade -h', 'vercel --version', 'helm upgrade a b --dry-run')
+})
+
+test('a method of an object, a registry and a tool with its version are seen', () => {
+  const ps = (command) => toolKind('PowerShell', { command })
+  for (const c of ['$smtp = New-Object Net.Mail.SmtpClient("a"); $smtp.Send($msg)', '$wc = New-Object Net.WebClient; $wc.UploadString("https://a.example.com/x", "data")', '$r = $client.PostAsync($url, $body).Result', '[void]$cmd.ExecuteNonQuery()']) assert.equal(ps(c), 'write', c)
+  for (const c of ['$list.Add("a")', '$text.Replace("send", "post")', '$a = $x.Trim()', '$shell.SendKeys("a")', '($x.Name).Length']) assert.equal(ps(c), 'local', c)
+  is('write', 'docker buildx build --output type=registry -t ghcr.io/o/app .', 'docker buildx build -o type=image,push=true .', 'docker buildx imagetools create -t ghcr.io/o/app:latest ghcr.io/o/app:abc', 'docker compose -f compose.prod.yml push', 'docker-compose -f a.yml push')
+  is('local', 'docker buildx build --output type=local,dest=out .', 'docker build -t app .')
+  is('write', 'npx supabase@latest db push', 'npx wrangler@latest d1 execute db --remote --command "delete from t"', 'npx vercel@latest --prod', 'pnpm dlx wrangler@3 secret put NAME', 'npx netlify-cli@17 deploy')
+  is('write', 'npm --registry https://registry.example.com publish', 'Start-Process -FilePath gh -ArgumentList "release create v1" -Wait', 'Start-Process -FilePath npm -ArgumentList "publish","--access","public" -NoNewWindow')
+  assert.equal(toolKind('mcp__fetch__fetch', { url: 'https://a.example.com', options: { method: 'POST' } }), 'write')
+  assert.equal(ps('Start-Process cmd.exe -ArgumentList \'/k "C:\\a\\publish-plugin.cmd"\' -PassThru'), 'write')
+  assert.equal(ps('cmd /c \'"C:\\a\\deploy.cmd" prod\''), 'write', 'cmd runs a quoted program')
+  assert.equal(ps('cmd /c \'"C:\\a\\x.cmd"\''), 'unknown')
+  is('local', 'npx eslint@9 .', 'npx prettier@3.1.0 --write .')
+  for (const sql of ['REFRESH MATERIALIZED VIEW stats', 'SELECT * INTO copy_of_users FROM users', 'VACUUM FULL users', 'COPY users FROM PROGRAM \'id\'']) assert.equal(toolKind('mcp__postgres__query', { sql }), 'write', sql)
+})
+
+test('a local build, a probe and a read with an unusual verb do not wait for anybody', () => {
+  is('local', './gradlew assembleRelease', './gradlew :app:bundleRelease', './gradlew testReleaseUnitTest', 'npm run build:release', 'dotnet publish -c Release -o out', 'python -m twine check dist/*',
+    'until nc -z localhost 5432; do sleep 1; done', 'command -v ssh', 'command -v sendmail || echo none')
+  is('write', './gradlew publishReleasePublicationToMavenRepository', 'npm run build-and-release', 'npm run release', 'dotnet publish -p:PublishProfile=prod', 'dotnet nuget push a.nupkg', 'python -m twine upload dist/*', 'nc mail.example.com 25')
+  is('read', 'aws dynamodb scan --table-name a', 'aws dynamodb query --table-name a', 'aws logs filter-log-events --log-group-name a', 'aws s3 cp s3://bucket/dump.sql .', 'aws s3 sync s3://bucket ./here', 'gcloud logging read "severity>=ERROR"', 'kubectl port-forward svc/a 8080:80')
+  is('read', 'gcloud config set project a', 'kubectl config use-context dev', 'helm repo add a https://charts.example.com', 'supabase start', 'supabase gen types typescript --local', 'wrangler types', 'firebase emulators:start')
+  is('local', 'alembic revision --autogenerate -m "a"', 'npx knex migrate:make add_users')
+  is('write', 'alembic upgrade head', 'npx knex migrate:latest', 'heroku config:set A=b', 'supabase db push', 'helm upgrade a b')
+  is('write', 'aws s3 cp dump.sql s3://bucket/', 'aws s3 sync . s3://bucket', 'aws s3 cp s3://a/x s3://b/x', 'aws s3 rm s3://bucket/x')
+  for (const t of ['browser_snapshot', 'browser_take_screenshot', 'browser_console_messages', 'browser_network_requests']) assert.equal(toolKind('mcp__playwright__' + t, {}), 'read', t)
+  for (const t of ['browser_click', 'browser_fill_form', 'db_snapshot']) assert.equal(toolKind('mcp__x__' + t, {}), 'write', t)
+})
+
 test('what a tool was asked counts as much as its name', () => {
   for (const sql of ['-- cleanup\nDELETE FROM users', '/* x */ DROP TABLE users', '/* x */ CALL refund_all()', 'explain analyze delete from users', 'with gone as (delete from users returning *) select * from gone', 'select 1; update a set b = 1']) assert.equal(toolKind('mcp__db__query', { sql }), 'write', sql)
   assert.equal(toolKind('mcp__db__query', { sql: '-- how many\nselect count(*) from users' }), 'read')
@@ -132,6 +170,7 @@ test('what is shown of a command never holds the part that could be a secret', (
     ['mysql -h db.prod -pprivate -e "drop table a"', 'private'], ['mysql -h db.prod -pabc -e "drop table a"', 'abc'], ['vercel env add NAME production --value private-part', 'private-part'],
     ['gh secret set TOKEN --body=private-part', 'private-part'], ['scp a.txt me:private-part@host.example.com:/srv', 'private-part'], ['aws configure set secret abcdefghij0123456789abcd', 'abcdefghij0123456789abcd'],
     ['netlify env:set NAME private-part', 'private-part'], ['heroku config:add NAME Privatepart1', 'Privatepart1'], ['heroku config:set NAME=Privatepart1', 'Privatepart1'], ['vercel env add NAME production Privatepart1', 'Privatepart1'],
+    ['./deploy.sh privatePart', 'privatePart'], ['node scripts/publish.mjs privatepart', 'privatepart'], ['bash deploy.sh prod privatepart', 'privatepart'],
     ['fly secrets set NAME=Privatepart1', 'Privatepart1'], ['netlify login privatepart', 'privatepart'], ['wrangler secret put NAME PRIVATEPART', 'PRIVATEPART'],
   ]) assert.ok(!told(c).includes(secret), told(c))
   assert.match(told('curl -X POST https://hooks.example.com/services/private-part'), /^curl -X POST https:\/\/hooks\.example\.com/)
