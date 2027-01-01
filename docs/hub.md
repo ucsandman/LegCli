@@ -186,8 +186,9 @@ event shape and the status words.
   does one whose helper agents did the work.
 - Your answer to "did it happen?" is taken as you give it. Leg checks the
   destination itself only for pull requests and DashClaw records.
-- A card's claim is tied to a process id. If the system reuses that id for
-  another program, the card stays held until that program exits.
+- A card's claim is tied to a process id, and so is an agent Leg lost track of.
+  If the system reuses that id for another program, the card stays held until
+  that program exits. Nothing is repeated meanwhile.
 - Claims, leases and duplicate receipts between agents are enforced and tested
   in agent-comms. Leg shows what its log says.
 - The DashClaw adapter is tested against a local stand-in. Against a live one,

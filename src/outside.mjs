@@ -34,11 +34,17 @@ const RANK = { local: 0, read: 1, repeatable: 2, unknown: 3, write: 4 }
 const worst = (list) => list.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a), { kind: 'local', what: '' })
 
 const SENDS = /(?:^|[-_:./\\])(?:deploy|publish|release|ship|migrat\w*|rollback|promote|provision|announce|notify|send|upload)(?:$|[-_:./\\])/i
-const SCRIPT_SENDS = /(?:^|[-_:./\\])(?:apply|destroy|push|submit)(?:$|[-_:./\\])/i
+const SCRIPT_SENDS = /(?:^|[-_:./\\])(?:destroy|push|submit)(?:$|[-_:./\\])/i
+const APPLIES = /(?:^|[-_:./\\])apply(?:$|[-_:./\\])/i
+const TIDIES = /(?:^|[-_:./\\])(?:lint|format|fmt|spotless|prettier|eslint|stylelint|ktlint)(?:$|[-_:./\\])/i
 const HARMLESS = /^(?:test|lint|build|check|typecheck|types|format|fmt|dev|start|serve|watch|compile|clean|docs|coverage|all|install)(?:$|[-_:.])/i
 const spaced = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1-$2')
 const nameOf = (path) => basename(String(path).replace(/\\/g, '/'))
-const scriptKind = (name) => (SENDS.test(spaced(name)) || SCRIPT_SENDS.test(spaced(name)) ? 'write' : HARMLESS.test(name) ? 'local' : 'unknown')
+function scriptKind(script) {
+  const name = spaced(script)
+  if (SENDS.test(name) || SCRIPT_SENDS.test(name) || (APPLIES.test(name) && !TIDIES.test(name))) return 'write'
+  return HARMLESS.test(script) || TIDIES.test(name) ? 'local' : 'unknown'
+}
 const fileKind = (path) => (SENDS.test(spaced(nameOf(path))) ? 'write' : 'unknown')
 
 // A word that can only be an act, and one that can also name a thing. The
@@ -47,23 +53,34 @@ const ACT = /^(?:abort|accept|activate|add|approve|archive|assign|attach|authori
 const ACT_FIRST = new RegExp(ACT.source.replace(/\$$/, '(?:$|-)'), 'i')
 const ACT_OR_THING = /^(?:block|book|call|charge|comment|follow|issue|label|like|link|lock|log|message|open|order|patch|post|record|refund|release|request|run|schedule|share|sign|store|tag|type|vote)$/i
 const READ_WORD = /^(?:get|list|search|read|fetch|find|query|describe|show|view|lookup|count|check|status|inspect|guide|preview|browse|recent|retrieve|think|thinking|sequentialthinking)$/i
-const ACTING_TEXT = /(?:^|[;("])\s*(?:insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|replace|call)\b|\bmutation\b/i
+const ACTING_TEXT = /(?:^|[;("])\s*(?:insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|replace|call|do|exec|execute)\b|\bmutation\b|\b(?:delete\s+from|(?:insert|merge)\s+into|update\s[^;]*?\bset|(?:drop|alter|create|truncate)\s+(?:table|index|view|schema|database|role|user|function|trigger|type|sequence|extension))\b|\b(?:nextval|setval|pg_terminate_backend|pg_cancel_backend)\s*\(/i
+const acts = (text) => ACTING_TEXT.test(text) || ACTING_TEXT.test(text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' '))
 // Does a name somebody else chose say that it reads, and nothing else? A query
 // reads only when the text it was given does; null is a text Leg cannot see.
 function readsByName(name, texts = null) {
   if (/^resolve[-_](?:\w+[-_])*ids?$/i.test(name)) return true
   const words = spaced(name).split(/[^A-Za-z]+/).filter(Boolean)
   const at = words.findIndex((w) => READ_WORD.test(w))
-  if (at < 0 || words.some((w) => ACT.test(w) || /^(?:and|or|then|out)$/i.test(w)) || words.slice(0, at).some((w) => ACT_OR_THING.test(w))) return false
-  return !words.some((w) => /^(?:query|sql)$/i.test(w)) || (texts !== null && !texts.some((x) => ACTING_TEXT.test(x)))
+  if (at < 0 || words.some((w) => ACT.test(w) || /^(?:and|or|then|out)$/i.test(w))) return false
+  // "issue_read" names a thing and then the verb; "share_list" may share one
+  if (words.slice(0, at).some((w) => ACT_OR_THING.test(w)) && !(at === words.length - 1 && /^(?:read|get|fetch)$/i.test(words[at]))) return false
+  if (!words.some((w) => /^(?:query|sql)$/i.test(w)) || words.some((w) => /^(?:docs?|documentation)$/i.test(w))) return true
+  return texts !== null && !texts.some(acts)
 }
+// what it was asked to do, when it says so beside its name
+const asksToRead = (input) => Object.entries(input ?? {}).every(([k, v]) => {
+  if (/^(?:body|data|payload|form|form_?data)$/i.test(k) && Object.keys(input).some((x) => /^ur[il]$/i.test(x))) return v === null || v === undefined || v === ''
+  if (!/^(?:(?:http_?)?method|verb|action|operation)$/i.test(k)) return true
+  const [first, ...rest] = spaced(v).split(/[^A-Za-z]+/).filter(Boolean)
+  return /^(?:head|options)$/i.test(first ?? '') || (READ_WORD.test(first ?? '') && !rest.some((w) => ACT.test(w)))
+})
 
 const LOCAL = new Set(`ls cat echo printf cd pwd pushd popd mkdir touch cp mv rm rmdir ln chmod chown head tail sed awk gawk grep egrep fgrep rg ag fd sort uniq wc cut tr tee
   diff cmp comm patch xxd od hexdump file stat du df ps top kill pkill killall sleep true false test [ [[ export set unset alias declare local return read exit trap wait break continue
   for case esac fi done function in date cal uname whoami hostname id env printenv which where whereis type command hash basename dirname realpath readlink tar zip unzip gzip gunzip xz
   jq yq less more tree seq expr bc md5sum sha1sum sha256sum base64 openssl sqlite3 eslint prettier stylelint biome tsc vitest jest mocha ava tap c8 nyc pytest tox ruff black isort mypy
   flake8 pylint pyright gcc g++ clang rustc rustfmt javac cmake ninja shellcheck hadolint cls dir del copy move ren md rd findstr tasklist taskkill clear history ffmpeg ffprobe magick
-  select-object where-object foreach-object sort-object measure-object group-object compare-object tee-object out-file out-null out-string out-host set-location push-location pop-location
+  man apropos tldr select-string select-object where-object foreach-object sort-object measure-object group-object compare-object tee-object out-file out-null out-string out-host set-location push-location pop-location
   % ? new-item remove-item copy-item move-item rename-item clear-content set-content add-content join-path split-path resolve-path test-path convertto-json convertfrom-json format-table
   format-list write-output write-host write-error write-warning start-sleep stop-process set-variable new-object add-type import-module expand-archive compress-archive`.split(/\s+/))
 const GIT_LOCAL = new Set(`add am apply archive bisect blame branch bundle cat-file check-ignore checkout cherry-pick clean commit commit-tree config describe diff diff-tree difftool
@@ -75,7 +92,7 @@ const REMOTE_CLI = new Set(`vercel netlify wrangler fly flyctl heroku railway re
   ansible-playbook aws gcloud gsutil bq az doctl linode-cli hcloud twilio slack sentry-cli eas expo surge gh glab hub jira linear shopify serverless sls sst cdk amplify cf copilot`.split(/\s+/))
 const GROUP_FIRST = new Set(['aws', 'gcloud', 'az', 'doctl'])
 const READ_FIRST = /^(?:get|list|ls|describe|show|view|status|logs?|plan|diff|validate|versions?|whoami|help|inspect|search|info|top|explain|cluster-info|api-resources|ps|history|outputs?|preview|checks?|pull|template|fmt|init|tail|head|cat|stat|du|lint|build|dev|watch|download|verify|completion|scan|wait|listen|synth)$/i
-const READ_NEXT = /^(?:get|list|ls|describe|show|view|status|logs?|history|versions?|info|tail|pull|diff|inspect|search|(?:get|list|describe|head|batch-get|search|lookup|read|fetch|find)-[\w-]+|[\w-]+-list)$/i
+const READ_NEXT = /^(?:current-[\w-]+|get|list|ls|describe|show|view|status|logs?|history|versions?|info|tail|pull|diff|inspect|search|(?:get|list|describe|head|batch-get|search|lookup|read|fetch|find)-[\w-]+|[\w-]+-list)$/i
 const WORKS_THERE = new Set(['eas', 'sst', 'railway']) // their build, dev and init run on the other side
 const HUB_READ = /^(?:view|list|ls|status|diff|checks|checkout|download|watch|verify|clone|get|[\w-]+-list)$/i
 const MAILERS = new Set(['mail', 'mailx', 'sendmail', 'mutt', 'msmtp', 'swaks', 'himalaya', 'telnet', 'nc', 'ncat', 'netcat', 'ftp', 'sftp', 'lftp', 'ssh', 'plink', 'mosh', 'send-mailmessage'])
@@ -87,8 +104,10 @@ const WEB = new Set(['curl', 'wget', 'irm', 'iwr', 'invoke-restmethod', 'invoke-
 const OUTWARD = new Set([...REMOTE_CLI, ...MAILERS, ...SHELLS, ...DATABASES, ...WEB, 'git', 'npm', 'pnpm', 'yarn', 'npx', 'bunx', 'docker', 'podman', 'twine', 'cargo', 'scp', 'rsync', 'make'])
 // a program that only starts another one: [flags that take a value, words of its own to skip]
 const WRAPPERS = {
-  sudo: [['-u', '-g', '-h', '-p'], 0], doas: [['-u'], 0], command: [[], 0], exec: [['-a'], 0], nohup: [[], 0], time: [[], 0], nice: [['-n'], 0], env: [['-u', '-C'], 0], stdbuf: [['-i', '-o', '-e'], 0],
-  setsid: [[], 0], winpty: [[], 0], 'cross-env': [[], 0], flock: [['-w', '-E'], 1], timeout: [['-k', '-s'], 1], xargs: [['-I', '-n', '-P', '-L', '-d', '-a', '-s', '-E'], 0], npx: [['-p', '--package'], 0], pnpx: [[], 0], bunx: [[], 0], uvx: [['--from'], 0], rtk: [[], 0], proxy: [[], 0],
+  sudo: [['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U', '--user', '--group', '--host', '--prompt', '--chdir', '--chroot', '--command-timeout', '--other-user', '--close-from'], 0], doas: [['-u', '-C'], 0],
+  command: [[], 0], exec: [['-a'], 0], nohup: [[], 0], time: [['-f', '-o', '--format', '--output'], 0], nice: [['-n', '--adjustment'], 0], env: [['-u', '-C', '--unset', '--chdir'], 0],
+  stdbuf: [['-i', '-o', '-e', '--input', '--output', '--error'], 0], setsid: [[], 0], winpty: [[], 0], 'cross-env': [[], 0], flock: [['-w', '-E', '--timeout', '--wait', '--conflict-exit-code'], 1],
+  timeout: [['-k', '-s', '--kill-after', '--signal'], 1], xargs: [['-I', '-n', '-P', '-L', '-d', '-a', '-s', '-E', '--max-args', '--max-procs', '--max-chars', '--delimiter', '--arg-file', '--process-slot-var'], 0], npx: [['-p', '--package'], 0], pnpx: [[], 0], bunx: [[], 0], uvx: [['--from'], 0], rtk: [[], 0], proxy: [[], 0],
 }
 const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'try', 'catch', 'finally'])
 
@@ -105,6 +124,18 @@ const KNOWN_MODULES = new Set(`assert buffer child_process crypto events fs modu
   argparse ast asyncio base64 bisect collections configparser contextlib copy csv dataclasses datetime decimal difflib enum fnmatch functools glob gzip hashlib heapq html http inspect io itertools json logging
   math operator pathlib pickle platform pprint queue random re shutil signal socket sqlite3 statistics string struct subprocess sys tarfile tempfile textwrap threading time timeit tokenize traceback types typing
   unicodedata unittest urllib uuid xml zipfile zoneinfo numpy pandas matplotlib PIL yaml toml tomllib scipy openpyxl lxml bs4 cheerio typescript acorn marked esbuild vite sharp https net tls requests axios undici`.split(/\s+/))
+const RUNS = /\b(?:exec\w*|spawn\w*|system|popen|subprocess|child_process|check_output|check_call|Deno\.Command)\b/i
+const RUNS_IT = /\b(?:exec\w*|spawn\w*|system|popen|run|call|check_output|check_call|Command)\s*\(/gi
+// The commands a piece of code starts, as far as its own texts spell them out.
+function startedIn(code) {
+  return [...code.matchAll(RUNS_IT)].flatMap((m) => {
+    const said = []
+    const next = /[\s,[]*(['"`])((?:\\.|(?!\1)[^\\])*)\1/gy
+    next.lastIndex = m.index + m[0].length
+    for (let t; (t = next.exec(code)); ) said.push(t[2])
+    return said.length > 1 ? [given(said)] : said
+  })
+}
 // Code handed to an interpreter on its command line or on stdin.
 function codeKind(code) {
   const urls = code.match(/https?:\/\/[^\s'"`)]+/gi) ?? []
@@ -113,17 +144,22 @@ function codeKind(code) {
   if (SHELL_IN_CODE.test(code)) return 'write'
   if (!here && /\bmethod\b['"`]?\s*[:=]\s*['"`]?(?:post|put|patch|delete)\b|\b(?:requests|axios|got|httpx|session|client|http|ky|superagent)\.(?:post|put|patch|delete)\b|smtplib|nodemailer|sendmail|urlopen\([^)]*data\s*=/i.test(code)) return 'write'
   if (!here && others.length && /\.\s*(?:create|send|delete|publish|post|charge|refund|upload|deploy)\w*\s*\(/i.test(code)) return 'write'
-  if (here) return 'local'
+  if (here) return others.length || RUNS.test(code) ? 'unknown' : 'local'
   return others.length || /\b(?:fetch|https?|requests|axios|urllib|socket|net|websocket|undici|exec\w*|spawn\w*|system|popen|subprocess|child_process|import\(|require\(['"]\.)/i.test(code) ? 'unknown' : 'local'
 }
 
 // Split a command line into simple commands. Quoted text stays one word, and
 // what sits inside $(…), backticks or a { block } comes back separately, because
 // it runs too. A command that is fed by a pipe remembers the one before it. In
-// PowerShell a backslash is only a letter, and the backtick is what escapes.
+// PowerShell a backslash is only a letter, and the backtick is what escapes; there
+// a line that begins with a text or a variable is a value, unless & calls it.
+// `own` are the functions the line defines itself.
 function parse(src, powershell) {
   const cmds = []
   const inner = []
+  const own = []
+  let called = false
+  let text = false
   let words = []
   let w = null
   let q = null
@@ -132,8 +168,16 @@ function parse(src, powershell) {
   const blocks = []
   const endCmd = (pipe = false) => {
     endWord()
-    if (words.length) { if (from) words.from = from; cmds.push(words); from = pipe ? words : null } else if (!pipe) from = null
+    if (words.length) {
+      if (from) words.from = from
+      words.isValue = powershell && !called && (text || words[0].startsWith('$'))
+      if (words[0] === 'function' && words[1]) own.push(words[1])
+      cmds.push(words)
+      from = pipe ? words : null
+      called = false
+    } else if (!pipe) from = null
     words = []
+    text = false
   }
   const add = (c) => { w = (w ?? '') + c }
   for (let i = 0; i < src.length; i++) {
@@ -156,7 +200,7 @@ function parse(src, powershell) {
       continue
     }
     if (q === '"') { if (c === '"') q = null; else if (c === '\\' && !powershell && n && '"\\$`'.includes(n)) { add(n); i++ } else add(c); continue }
-    if (c === "'" || c === '"') { q = c; w ??= ''; continue }
+    if (c === "'" || c === '"') { if (w === null && !words.length) text = true; q = c; w ??= ''; continue }
     if (c === '{' && n === '}') { add('{}'); i++; continue }
     if (c === '{') {
       // {a,b} and ${x} are part of a word; a block has room in it
@@ -176,11 +220,14 @@ function parse(src, powershell) {
     if (c === ' ' || c === '\t' || c === '\r') endWord()
     else if (c === '&' && (src[i - 1] === '>' || n === '>')) add(c)
     else if (c === '|' && n !== '|' && src[i - 1] !== '|') endCmd(true)
-    else if (';&|\n()'.includes(c)) endCmd()
-    else add(c)
+    else if (';&|\n()'.includes(c)) {
+      if (c === '(' && w !== null && !words.length && /^\(\s*\)/.test(src.slice(i, i + 20))) own.push(w)
+      endCmd()
+      if (c === '&' && powershell) called = true
+    } else add(c)
   }
   endCmd()
-  return { cmds, inner }
+  return { cmds, inner, own }
 }
 
 // `cat > f <<EOF` carries text and `bash <<EOF` carries commands, so a body is
@@ -201,11 +248,16 @@ function takeBodies(src) {
 
 const PLAIN_FLAG = /^--?(?:force|force-with-lease|prod|production|yes|draft|all|tags|mirror|delete|fill|web|dry-run|rm|it|[yq])$/
 const PLAIN_VALUE = /^(?:GET|HEAD|POST|PUT|PATCH|DELETE|public|latest|next|beta|production|preview|main|master|origin|patch|minor|major)$/i
+const SETTINGS = /(?:^|[:_-])(?:env|config|secrets?|variables?|vars?|credentials?|login|auth|tokens?|passw\w*|kv|set)(?:$|[:_-])/i
+const SETTING_VERB = /^(?:add|set|put|get|rm|remove|delete|unset|ls|list|pull|push|create|update|edit|import|export|use|rotate|login|logout|status)$/
 const shownUrl = (w) => { try { const u = new URL(w); return `${u.protocol}//${u.host}${u.pathname === '/' && !u.search ? '' : '/…'}` } catch { return '…' } }
 // Enough of a command to recognise it, and never its data: what it was given
 // may be a secret. An address keeps its host alone, because the rest can be a key.
 function tell(words) {
   const keys = DATABASES.has(words[0]) || words[0] === 'sshpass'
+  // behind a word for settings come the setting's name and then its value
+  const settings = words.slice(0, 4).findIndex((w, i) => i && !w.startsWith('-') && SETTINGS.test(w))
+  const named = words.findIndex((w, i) => settings > 0 && i > settings && /^[A-Z][A-Z0-9_]*$/.test(w) && !PLAIN_VALUE.test(w))
   const shown = words.slice(0, 6).map((w, i) => {
     const flag = words[i - 1]
     if (!i) return w
@@ -213,7 +265,8 @@ function tell(words) {
     if (w.startsWith('--')) return w.includes('=') ? `${w.split('=')[0]}=…` : w
     if (w.startsWith('-')) return /^-(?:X[A-Z]+|[A-Za-z]|Method|Uri|Body|Headers|FilePath|File|ArgumentList|Command)$/.test(w) || (!keys && /^-[A-Za-z]{2,4}$/.test(w)) ? w : `${w.slice(0, 2)}…`
     if (flag.startsWith('-') && flag !== '--' && !flag.includes('=') && !PLAIN_FLAG.test(flag) && !PLAIN_VALUE.test(w)) return '…'
-    if (words.slice(1, i - 1).includes('set') || /:[^/\\]*@/.test(w) || !/^[\w@./:\\+$%-]+$/.test(w) || /^(?=.*\d)(?=.*[A-Za-z])[\w+/-]{20,}$/.test(w)) return '…'
+    if (settings > 0 && i > settings && i !== named && !PLAIN_VALUE.test(w) && !(i === settings + 1 && SETTING_VERB.test(w))) return '…'
+    if (/:[^/\\]*@/.test(w) || !/^[\w@./:\\+$%-]+$/.test(w) || /^(?=.*\d)(?=.*[A-Za-z])[\w+/-]{20,}$/.test(w)) return '…'
     if (WEB.has(words[0]) && w.includes('/')) return `${w.split('/')[0]}/…`
     if (/^(?:[A-Za-z]:[\\/]|[/~])/.test(w)) return `…/${nameOf(w)}`
     return w.length > 60 ? `${w.slice(0, 40)}…` : w
@@ -299,7 +352,7 @@ const SQL_ACTS = /\b(?:insert|update|delete|drop|alter|create|truncate|grant|rev
 const sqlReads = (sql) => { const all = sql.split(';').filter((s) => s.trim()); return all.length > 0 && all.every((s) => /^\s*(?:(?:select|show|explain|describe|with|values)\b|\\[dl])/i.test(s) && !SQL_ACTS.test(s)) }
 function databaseKind(prog, args, { stdin, unseen, elsewhere }) {
   const host = flagValue(args, '-h', '--host', '-S') ?? args.map((a) => /^-h(.+)$/.exec(a)?.[1] ?? /\bhost(?:addr)?=(\S+)/.exec(a)?.[1]).find(Boolean) ?? null
-  const places = [host, ...args.filter((a) => isUrl(a) || a.startsWith('$'))].filter((a) => a !== null)
+  const places = [host, ...args.filter((a) => isUrl(a) || a.startsWith('$')), ...args.map((a) => /^(?:--[\w-]+=|-d)([a-z][\w+.-]*:\/\/.*)$/i.exec(a)?.[1])].filter((a) => a !== null && a !== undefined)
   const remote = elsewhere || places.some((a) => !LOCAL_HOST.test(a) && !a.startsWith('/'))
   // with no host on the line, psql and mysql go where their settings say
   if (!remote && (places.length || !['psql', 'mysql', 'mariadb'].includes(prog))) return 'local'
@@ -345,6 +398,10 @@ const cliKind = (prog, args) => {
 // One simple command → [{ kind, what }], more than one when it starts others.
 function one(raw, ctx) {
   const { bodies, shell, elsewhere } = ctx
+  const powershell = shell === 'powershell'
+  const bare = (w) => nameOf(w).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '')
+  let isValue = raw.isValue
+  let wrapped = false
   const stdin = []
   let input = null
   let words = []
@@ -361,7 +418,14 @@ function one(raw, ctx) {
     const [w, second] = words
     if (w === undefined) return stdin.length ? [{ kind: 'unknown', what: 'input to a command Leg could not read' }] : []
     if (KEYWORDS.has(w) || /^[A-Za-z_]\w*\+?=/.test(w)) { words = words.slice(1); continue }
-    if (/^\$[\w:]+$/.test(w) && /^\+?=$/.test(second ?? '')) { words = words.slice(2); continue }
+    // $x = …, where a single word is only a value
+    const set = /^\$[\w:.]+(?:[-+*/]?=(.*))?$/s.exec(w)
+    if (set && (set[1] !== undefined || /^[-+*/]?=$/.test(second ?? ''))) {
+      words = set[1] === undefined ? words.slice(2) : [set[1], ...words.slice(1)].filter(Boolean)
+      if (words.length === 1 && !/[\\/]/.test(words[0]) && !OUTWARD.has(bare(words[0]))) return []
+      isValue = false
+      continue
+    }
     const wrap = WRAPPERS[w.toLowerCase()]
     if (!wrap || words.length === 1) break
     let i = 1
@@ -369,15 +433,16 @@ function one(raw, ctx) {
     const rest = words.slice(i + wrap[1])
     if (!rest.length) break
     words = rest
+    wrapped = true
   }
   const [program, ...args] = words
-  const bare = (w) => nameOf(w).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, '')
   const prog = bare(program)
   const is = (kind) => [{ kind, what: tell([prog, ...args]) }]
-  const nested = (text, as = shell) => judgeAll(String(text), { shell: as, elsewhere, depth: ctx.depth + 1 })
+  const nested = (text, as = shell) => judgeAll(String(text), { ...ctx, shell: as, depth: ctx.depth + 1 })
+  const codeRuns = (code) => worst([{ kind: codeKind(code) }, ...startedIn(code).flatMap((c) => nested(c, 'bash')).filter((r) => r.kind === 'write')]).kind
   // the commands this one is asked to start, as words of its own or as one text
   const starts = (list) => {
-    const at = list.findIndex((a) => OUTWARD.has(bare(a)))
+    const at = list.findIndex((a) => !a.startsWith('@') && OUTWARD.has(bare(a))) // @scope/gh is a package
     return [...(at < 0 ? [] : one(list.slice(at), ctx)), ...list.filter((a) => /\s/.test(a) && OUTWARD.has(bare(a.trim().split(/\s+/)[0]))).flatMap((a) => nested(a))]
   }
   // what a pipe hands over, when the line says it
@@ -385,8 +450,15 @@ function one(raw, ctx) {
   const spoken = /^(?:echo|printf|write-output)$/.test(bare(feeder)) ? fed.filter((a) => !/^-[neE]+$/.test(a)).join(' ') : null
   const piped = /^(?:cat|type|get-content|gc)$/.test(bare(feeder)) ? plain(fed)[0] : input
 
-  if (/^\$(?:\(\))?[\w:.]*$/.test(program) && (!args.length || /^(?:[-+*/]?=|-(?:eq|ne|gt|lt|ge|le|like|notlike|match|notmatch|contains|in|is|replace|split|join|and|or|f))$/i.test(args[0]))) return []
-  if (/^[\d.]+$/.test(program) || ctx.own.includes(program)) return []
+  if (isValue || (/^[\d.]+$/.test(program) && (powershell || !args.length))) return []
+  // a program whose name is in a variable: what the line put there, or what the name says
+  const variable = /^\$(?:env:)?\{?(\w+)\}?$/i.exec(program)?.[1]
+  if (variable && ctx.vars.has(variable)) return nested(`${ctx.vars.get(variable)} ${given(args)}`)
+  if (variable && args.length && OUTWARD.has(variable.toLowerCase())) return one([variable.toLowerCase(), ...args], ctx)
+  if (!args.length && (variable || program === '$()')) return is('unknown')
+  if (ctx.own.includes(program) && !OUTWARD.has(prog)) return starts(args)
+  if (wrapped && /\s/.test(program)) return nested([program, given(args)].join(' '))
+  if (powershell && prog === 'sls') return is('local') // Select-String
   if (SHELLS.has(prog)) {
     const windows = /^(?:pwsh|powershell|cmd)$/.test(prog)
     const as = windows ? 'powershell' : 'bash'
@@ -398,15 +470,18 @@ function one(raw, ctx) {
     if (!file && spoken) return [...is('unknown'), ...nested(spoken, as)]
     return is(args.includes('-n') || asksHelp(args) ? 'local' : file ? fileKind(file) : 'unknown')
   }
-  if (prog === 'eval' || prog === 'iex' || prog === 'invoke-expression') return nested(args.join(' '))
+  if (prog === 'eval' || prog === 'iex' || prog === 'invoke-expression') return [...(!args.length || args.some((a) => a.includes('$')) ? is('unknown') : []), ...nested(args.join(' '))]
   if (prog === 'source' || prog === '.') return is(/activate|env|rc$|profile/.test(args[0] ?? '') ? 'local' : fileKind(args[0] ?? ''))
-  if (prog === 'find') { const at = args.findIndex((a) => /^-(?:exec|execdir|ok)$/.test(a)); return at < 0 ? is('local') : one(args.slice(at + 1).filter((a) => a !== ';' && a !== '+'), ctx) }
+  if (prog === 'find') {
+    const each = args.flatMap((a, i) => { if (!/^-(?:exec|ok)(?:dir)?$/.test(a)) return []; const rest = args.slice(i + 1); const end = rest.findIndex((x) => x === ';' || x === '+'); return [end < 0 ? rest : rest.slice(0, end)] })
+    return each.length ? each.flatMap((c) => one(c, ctx)) : is('local')
+  }
   if (RUNTIMES.has(prog)) {
     const code = flagValue(args, '-e', '-p', '-pe', '-c', '--eval', '--print', '-r')
     if (args.some((a) => /^--test(?:$|[-=])/.test(a)) || args[0] === 'test' || args.some((a) => ['-v', '-V', '--version', '--check', '--help'].includes(a))) return is('local')
-    if (code !== null && prog !== 'deno') return is(codeKind(code))
-    if (stdin.length) return is(worst(stdin.map((s) => ({ kind: codeKind(s) }))).kind)
-    if (spoken && !plain(args).length) return is(codeKind(spoken))
+    if (code !== null && prog !== 'deno') return is(codeRuns(code))
+    if (stdin.length) return is(worst(stdin.map((s) => ({ kind: codeRuns(s) }))).kind)
+    if (spoken && !plain(args).length) return is(codeRuns(spoken))
     const mod = flagValue(args, '-m')
     if (mod) return is(/^(?:pytest|unittest|venv|compileall|json\.tool|black|ruff|mypy|build|doctest|timeit)$/.test(mod) ? 'local' : mod === 'pip' ? 'read' : mod === 'twine' ? 'write' : 'unknown')
     if (prog === 'bun') return is(packageKind(prog, args))
@@ -447,21 +522,28 @@ function one(raw, ctx) {
 }
 
 const HERE_STRING = /@(['"])\r?\n[\s\S]*?\r?\n\1@/
-function judgeAll(src, { shell, depth = 0, elsewhere = false }) {
+function judgeAll(src, { shell, depth = 0, elsewhere = false, own = [], vars = new Map() }) {
   if (depth > 6) return [{ kind: 'unknown', what: 'a command nested too deep to read' }]
   const powershell = shell === 'powershell'
   const { text, bodies } = powershell ? { text: src.replace(new RegExp(HERE_STRING, 'g'), "'…'"), bodies: [] } : takeBodies(src)
-  const { cmds, inner } = parse(text, powershell)
-  const own = [...text.matchAll(/(?:^|[\s;])(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{|\bfunction\s+([\w-]+)/g)].map((m) => m[1] ?? m[2])
-  const ctx = { bodies, shell, depth, own, elsewhere: elsewhere || ELSEWHERE.test(src) }
-  return [...cmds.flatMap((c) => one(c, ctx)), ...inner.flatMap((s) => judgeAll(s, { shell, depth: depth + 1, elsewhere: ctx.elsewhere }))]
+  const { cmds, inner, own: defined } = parse(text, powershell)
+  const set = new Map(vars)
+  for (const c of cmds) {
+    const names = /^(?:export|local|declare|readonly)$/.test(c[0]) ? c.slice(1) : c
+    if (names.every((w) => /^[A-Za-z_]\w*=/.test(w))) for (const w of names) set.set(w.split('=')[0], w.slice(w.indexOf('=') + 1))
+    else if (/^\$\w+$/.test(c[0]) && c[1] === '=') set.set(c[0].slice(1), c.slice(2).join(' '))
+  }
+  const ctx = { bodies, shell, depth, own: [...own, ...defined], vars: set, elsewhere: elsewhere || ELSEWHERE.test(src) }
+  return [...cmds.flatMap((c) => one(c, ctx)), ...inner.flatMap((t) => judgeAll(t, { ...ctx, depth: depth + 1 }))]
 }
+// Lines only PowerShell has: a variable that is set with its $, or a Verb-Noun to start with.
+const LOOKS_POWERSHELL = /(?:^|[;\n{(|])\s*(?:\$[\w:.]+\s*[-+*/]?=(?!=)|(?:Get|Set|New|Remove|Select|Where|ForEach|Write|Test|Invoke|Start|Stop|Out|Join|Split|Copy|Move|ConvertTo|ConvertFrom|Measure|Sort|Format|Add|Import|Export)-[A-Z]\w+)/
 // Which shell a line is for is known when the tool says it. When it does not, a
 // quote after a backslash can mean two things, and the worse reading counts.
 export function judgeCommand(src, shell = null) {
   const text = String(src ?? '')
   const unclear = /[\w.)]\\["']\s*(?:[;|&\n]|$)/.test(text) && !/\b(?:ba|z|da|k)?sh(?:\.exe)?["']?\s+-\w*c\b/.test(text)
-  const ways = shell ? [shell] : HERE_STRING.test(text) ? ['powershell'] : unclear ? ['bash', 'powershell'] : ['bash']
+  const ways = shell ? [shell] : HERE_STRING.test(text) || (LOOKS_POWERSHELL.test(text) && !HEREDOC.test(text)) ? ['powershell'] : unclear ? ['bash', 'powershell'] : ['bash']
   return worst(ways.flatMap((way) => judgeAll(text, { shell: way })))
 }
 export const commandKind = (src) => judgeCommand(src).kind
@@ -474,8 +556,9 @@ const LOCAL_TOOLS = new Set(`read write edit multiedit notebookedit glob grep ls
   write_to_file replace_file_content multi_replace_file_content grep_search find_by_name manage_task schedule ask_question finish
   get_command_or_subagent_output spawn_subagent spawn_agent wait_agent sendmessage send_message followup_task interrupt_agent list_agents list_agent_models sleep clock__curr_time`.split(/\s+/))
 const READ_TOOLS = new Set(['webfetch', 'websearch', 'web_search', 'web_fetch', 'web_search_call', 'search_web', 'read_url_content', 'listmcpresourcestool', 'readmcpresourcetool', 'readmcpresourcedirtool'])
-const given = (input) => (Array.isArray(input) ? input.map((a) => (/[\s"']/.test(a) ? `'${String(a).replace(/'/g, `'\\''`)}'` : a)).join(' ') : String(input ?? ''))
-const textsIn = (input) => (input === undefined ? null : typeof input === 'string' ? [input] : Object.values(input ?? {}).map((v) => (typeof v === 'string' ? v : JSON.stringify(v) ?? '')))
+const given = (input) => (Array.isArray(input) ? input.map((a) => (/[^\w@%+=:,./\\-]/.test(a) ? `'${String(a).replace(/'/g, `'\\''`)}'` : a)).join(' ') : String(input ?? ''))
+const strings = (v) => (v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [String(v ?? '')])
+const textsIn = (input) => (input === undefined ? null : strings(input))
 export function judgeTool(name, input) {
   const tool = String(name ?? '').toLowerCase()
   if (SHELL_TOOLS.has(tool)) return judgeCommand(given(input?.command ?? input?.cmd ?? input?.script), { bash: 'bash', monitor: 'bash', powershell: 'powershell' }[tool])
@@ -484,7 +567,7 @@ export function judgeTool(name, input) {
   if (LOCAL_TOOLS.has(tool)) return { kind: 'local', what }
   if (READ_TOOLS.has(tool)) return { kind: 'read', what }
   // somebody else's tool: believed to be harmless only when its own name says it reads, and says nothing else
-  return { kind: /^mcp__/.test(tool) && readsByName(String(name).split('__').pop(), textsIn(input)) ? 'read' : 'write', what }
+  return { kind: /^mcp__/.test(tool) && readsByName(String(name).split('__').pop(), textsIn(input)) && asksToRead(input) ? 'read' : 'write', what }
 }
 export const toolKind = (name, input) => judgeTool(name, input).kind
 
@@ -712,8 +795,10 @@ export function outsideOf(card, run) {
 
 const pidAlive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true } catch { return false } }
 // Nothing is settled about a run whose agent still works, whatever was written
-// down about it. A pid from before the last restart belongs to somebody else now.
-export const agentAlive = (r) => r.status !== 'exited' && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000) && pidAlive(r.agent_pid)
+// down about it. A pid from before the last restart belongs to somebody else now,
+// and so may the pid of a run whose end was seen. One that would not die has no outcome.
+const endSeen = (r) => r.status === 'exited' || (r.status === 'failed' && Boolean(r.ended_at)) || (r.status === 'killed' && Boolean(r.outcome))
+export const agentAlive = (r) => !endSeen(r) && !(Date.parse(r.updated_at ?? '') < Date.now() - uptime() * 1000) && pidAlive(r.agent_pid)
 const seen = new Map() // a run that ended does not change, and the board asks often
 function outsideNow(card, run) {
   if (run.outside) return run.outside

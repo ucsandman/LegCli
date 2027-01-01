@@ -281,8 +281,9 @@ agy killed in the middle of a step counts as an agent Leg cannot read, and so
 does one whose helper agents did the work.</li>
 <li>Your answer to &quot;did it happen?&quot; is taken as you give it. Leg checks the
 destination itself only for pull requests and DashClaw records.</li>
-<li>A card&#39;s claim is tied to a process id. If the system reuses that id for
-another program, the card stays held until that program exits.</li>
+<li>A card&#39;s claim is tied to a process id, and so is an agent Leg lost track of.
+If the system reuses that id for another program, the card stays held until
+that program exits. Nothing is repeated meanwhile.</li>
 <li>Claims, leases and duplicate receipts between agents are enforced and tested
 in agent-comms. Leg shows what its log says.</li>
 <li>The DashClaw adapter is tested against a local stand-in. Against a live one,

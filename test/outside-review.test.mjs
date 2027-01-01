@@ -17,7 +17,7 @@ process.env.LEG_QUIET = '1'
 process.env.LEG_POLL_MS = '100'
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'claude-home-'))
 
-const { callsIn, commandKind, judgeCommand, judgeTool, keepTerminals, lookFirst, outsideOf, recordFound, terminalNotes, terminalOutside, toolKind } = await import('../src/outside.mjs')
+const { agentAlive, callsIn, commandKind, judgeCommand, judgeTool, keepTerminals, lookFirst, outsideOf, recordFound, terminalNotes, terminalOutside, toolKind } = await import('../src/outside.mjs')
 const { createCard } = await import('../src/cards.mjs')
 const { humanAction, runCard } = await import('../src/orchestrator.mjs')
 const { ledgerUpdate, readCard, readRuns } = await import('../src/store.mjs')
@@ -75,6 +75,45 @@ test('everyday commands still hand off by themselves', () => {
     'curl -d @x.json http://localhost:3000/api -o out.json', 'psql -h localhost -c "delete from a"', 'for f in a b; do echo $f; done', 'f() { ls; }; f', 'awk \'{ print $1 }\' a.txt', 'grep -rn "gh pr create" src', 'setsid npm test')
 })
 
+// what the second look found in the fixes themselves
+test('a word in a text, a variable or a number does not hide the program that runs', () => {
+  is('write', 'gh pr create --title t --body "fixes the function gh wrapper"', 'git commit -m "function git" && git push --force', 'grep -rn "function npm" src; npm publish', 'echo "the function deploy"; deploy', '# old function git is gone\ngit push --force',
+    'git() { command git "$@"; }; git push --force', 'run() { "$@"; }; run npm publish', 'function run { "$@"; }; run npm publish')
+  is('write', '$COMPOSE -f prod.yml push', '$KUBECTL -f deploy.yml apply', '"$CURL" -f -X POST https://api.example.com/charge', 'PUBLISH="npm publish"; $PUBLISH', 'T=npm; ${T} publish', '$cmd = "gh"; & $cmd pr create')
+  is('write', 'timeout --signal KILL 60 npm publish', 'ls | xargs --max-args 1 gh pr close', 'nice --adjustment 5 npm publish', 'sudo --user me npm publish', 'env -S "npm publish"', 'npx -c "npm publish"')
+  is('write', 'find . -name x -exec rm {} \\; -exec npm publish \\;', 'psql --dbname=postgresql://u@db.prod/x -c "delete from a"', 'psql -dpostgresql://u@db.prod/x -c "delete from a"',
+    'node -e "fetch(\'http://localhost\'); require(\'child_process\').execSync(\'vercel --prod\')"', 'python -c "import subprocess; subprocess.run([\'gh\', \'pr\', \'create\'])"',
+    'node -e "require(\'child_process\').execFileSync(\'gh\', [\'pr\', \'create\'])"', 'node -e "require(\'child_process\').execSync(\'node deploy.js (now)\')"')
+  is('unknown', '$CMD', 'eval "$(cat x)"', 'eval "$CMD"', 'curl -s https://a.example.com/x | iex', 'node -e "fetch(\'http://localhost\'); require(\'stripe\')(k).charges.create({})"')
+  is('local', 'greet() { echo hi; }; greet', 'function greet { echo hi; }; greet you', 'G="git -C x"; $G add .', 'node -e "fetch(\'http://localhost:3000\')"')
+  const ps = (command) => toolKind('PowerShell', { command })
+  for (const c of ['$a -join ","', '"{0}" -f $x', '$x', '$x.Name', '1..3 | ForEach-Object { $_ }', '$env:NODE_ENV=\'test\'; npm test']) assert.equal(ps(c), 'local', c)
+  for (const c of ['& $exe -f prod.yml push', '$r=gh pr create', '$t = "npm"; & $t publish']) assert.equal(ps(c), 'write', c)
+  assert.equal(ps('iex $code'), 'unknown')
+})
+
+test('looking a word up, tidying the code and reading an issue do not wait for anybody', () => {
+  for (const c of ['Select-String -Pattern "npm publish" README.md', 'Select-String -Pattern ssh -Path .\\config.txt', 'Select-String deploy .\\src\\*.js', 'sls "TODO" .\\src\\a.js', 'sls deploy a.txt']) assert.equal(toolKind('PowerShell', { command: c }), 'local', c)
+  is('local', 'timeout --signal KILL 60 npm test', 'man ssh', './gradlew spotlessApply', 'npm run lint:apply', 'd() { ls "$1"; }; d @neondatabase/serverless 1.2.0')
+  is('read', 'kubectl config current-context')
+  is('unknown', 'node -e "const {spawnSync}=require(\'child_process\');const t=\'gh\'+\'x_\'+\'a\';spawnSync(\'node\',[\'hook.cjs\'],{input:t})"', 'python -c "import subprocess; subprocess.run([\'git\', \'status\']); u = \'https\'; print(u, \'a=b\')"')
+  assert.equal(toolKind('mcp__docs__read', { ref: { id: '1' }, payload: { kind: 'view' } }), 'read')
+  is('write', 'sls deploy', 'npm run format-and-deploy', './gradlew apply')
+  assert.equal(toolKind('mcp__github__issue_read', { method: 'get', issue_number: 1 }), 'read')
+  assert.equal(toolKind('mcp__github__pull_request_read', { method: 'get_diff', pullNumber: 1 }), 'read')
+  for (const query of ['Update a record by id', 'Create a route handler', 'delete from a list in react']) assert.equal(toolKind('mcp__context7__query-docs', { libraryId: '/x/y', query }), 'read', query)
+  for (const t of ['mark_read', 'message_mark_read', 'request_run', 'issue_comment']) assert.equal(toolKind(`mcp__x__${t}`, {}), 'write', t)
+})
+
+test('what a tool was asked counts as much as its name', () => {
+  for (const sql of ['-- cleanup\nDELETE FROM users', '/* x */ DROP TABLE users', '/* x */ CALL refund_all()', 'explain analyze delete from users', 'with gone as (delete from users returning *) select * from gone', 'select 1; update a set b = 1']) assert.equal(toolKind('mcp__db__query', { sql }), 'write', sql)
+  assert.equal(toolKind('mcp__db__query', { sql: '-- how many\nselect count(*) from users' }), 'read')
+  assert.equal(toolKind('mcp__fetch__fetch', { url: 'https://a.example.com/charge', method: 'POST' }), 'write')
+  assert.equal(toolKind('mcp__fetch__fetch', { url: 'https://a.example.com/charge', body: 'a=1' }), 'write')
+  assert.equal(toolKind('mcp__fetch__fetch', { url: 'https://a.example.com/charge', method: 'GET' }), 'read')
+  assert.equal(toolKind('mcp__github__issue_read', { method: 'delete' }), 'write')
+})
+
 test('a tool is harmless only when nothing in its name can act', () => {
   for (const t of ['find_one_and_destroy', 'search_and_book', 'list_and_purge', 'search_and_replace', 'find_and_click', 'resolve_comment']) assert.equal(toolKind(`mcp__x__${t}`, {}), 'write', t)
   for (const t of ['get_issue', 'policies_list', 'resolve-library-id', 'sequentialthinking']) assert.equal(toolKind(`mcp__x__${t}`, {}), 'read', t)
@@ -92,11 +131,14 @@ test('what is shown of a command never holds the part that could be a secret', (
     ['curl -X POST https://hooks.example.com/services/private-part -d hi', 'private-part'], ['curl -d x hooks.example.com/bot1:private-part/send', 'private-part'],
     ['mysql -h db.prod -pprivate -e "drop table a"', 'private'], ['mysql -h db.prod -pabc -e "drop table a"', 'abc'], ['vercel env add NAME production --value private-part', 'private-part'],
     ['gh secret set TOKEN --body=private-part', 'private-part'], ['scp a.txt me:private-part@host.example.com:/srv', 'private-part'], ['aws configure set secret abcdefghij0123456789abcd', 'abcdefghij0123456789abcd'],
+    ['netlify env:set NAME private-part', 'private-part'], ['heroku config:add NAME Privatepart1', 'Privatepart1'], ['heroku config:set NAME=Privatepart1', 'Privatepart1'], ['vercel env add NAME production Privatepart1', 'Privatepart1'],
+    ['fly secrets set NAME=Privatepart1', 'Privatepart1'], ['netlify login privatepart', 'privatepart'], ['wrangler secret put NAME PRIVATEPART', 'PRIVATEPART'],
   ]) assert.ok(!told(c).includes(secret), told(c))
   assert.match(told('curl -X POST https://hooks.example.com/services/private-part'), /^curl -X POST https:\/\/hooks\.example\.com/)
   assert.equal(told('gh release create v1.4.0 --notes x'), 'gh release create v1.4.0 --notes')
   assert.equal(told('git push --force origin main'), 'git push --force origin main')
   assert.equal(told('vercel --prod'), 'vercel --prod')
+  assert.equal(told('vercel env add NAME production Privatepart1'), 'vercel env add NAME production', 'which setting it was still shows')
 })
 
 // ---- a record that is not whole --------------------------------------------------
@@ -264,6 +306,13 @@ test('no agent starts while the one before it is still alive, whatever was writt
     assert.throws(() => recordFound(id, SEEN, WES), /still running/)
   } finally { const gone = new Promise((r) => child.once('exit', r)); child.kill(); await gone }
   assert.deepEqual(lookFirst(readCard(id)), [], 'once it has ended, its local work asks nothing')
+})
+
+test('a run whose end was seen is over, whoever has its process id now', () => {
+  const mine = { agent_pid: process.pid, updated_at: now() }
+  for (const r of [{ status: 'killed', outcome: 'killed' }, { status: 'exited', outcome: 'limit' }, { status: 'failed' }]) assert.equal(agentAlive({ ...mine, ...r, ended_at: now() }), false, r.status)
+  assert.equal(agentAlive({ ...mine, status: 'killed', ended_at: now() }), true, 'one that would not die is written down without an outcome')
+  assert.equal(agentAlive({ ...mine, status: 'orphaned' }), true, 'nobody saw this one end')
 })
 
 test('a step whose supervisor died waits for its agent to end, and is judged by all it did', async () => {
